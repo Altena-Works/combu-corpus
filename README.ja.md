@@ -1,13 +1,26 @@
-# `combu-corpus`
+<h1 align="center">combu-corpus</h1>
+
+<p align="center">
+  <img alt="Version v0.1.0" src="https://img.shields.io/badge/version-v0.1.0-35505B?style=for-the-badge&labelColor=182D36">
+  <img alt="Rust std-only" src="https://img.shields.io/badge/Rust-std--only-35505B?style=for-the-badge&labelColor=182D36&logo=rust&logoColor=white">
+  <a href="LICENSE"><img alt="License Apache-2.0" src="https://img.shields.io/badge/License-Apache--2.0-35505B?style=for-the-badge&labelColor=182D36"></a>
+  <a href="https://github.com/Altena-Works/combu-corpus/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/Altena-Works/combu-corpus/ci.yml?branch=main&style=for-the-badge&labelColor=182D36&color=35505B&label=CI&logo=githubactions&logoColor=white"></a>
+  <a href="docs/BENCHMARKS.md"><img alt="Docs Benchmarks" src="https://img.shields.io/badge/Docs-Benchmarks-35505B?style=for-the-badge&labelColor=182D36&logo=readthedocs&logoColor=white"></a>
+  <a href="https://github.com/sponsors/4ltena"><img alt="Sponsor 4ltena" src="https://img.shields.io/badge/Sponsor-4ltena-35505B?style=for-the-badge&labelColor=182D36&logo=githubsponsors&logoColor=white"></a>
+</p>
+
+<p align="center">
+  <a href="README.md">English</a> · <strong>日本語</strong>
+</p>
 
 **Combu / DeltaStream / Taimatsu** 向けの、外部クレート依存ゼロ（`std` のみ）Pure-Rust コーパス前処理パイプラインです。
-生の `.txt` / `.jsonl` から [`combu-tokenizer`](../combu-tokenizer)（`ctok train` / `pack_corpus_ctok`）および [`taimatsu`](../../taimatsu)（`taimatsu tokenize`）に渡す前段の工程を一貫して担当します。
+生の `.txt` / `.jsonl` から [`combu-tokenizer`](https://github.com/Altena-Works/combu-tokenizer)（`ctok train` / `pack_corpus_ctok`）および `taimatsu tokenize` に渡す前段の工程を一貫して担当します。
 
 ## 責務の境界
 
 | ステージ | 担当 | 内容 |
 |---|---|---|
-| **上流前処理** | **`combu-corpus`** | 正規化・ノイズ/HTML/ボイラープレート/PII 除去・品質ゲート・SHA-256＋SimHash 重複排除・ベンチマーク n-gram デコンタミ・Train/Val 分離・ドメイン配合 |
+| **上流前処理** | **`combu-corpus`** | 正規化・ノイズ/HTML/ボイラープレート/PII 除去・品質ゲート・SHA-256＋OPH-64 MinHash 重複排除・ベンチマーク n-gram デコンタミ・Train/Val 分離・ドメイン配合 |
 | **語彙学習・パック** | **`combu-tokenizer`** | `ctok train`（語彙・`.glyph` 構築）・`pack_corpus_ctok`（マルチスレッド BPE・`REV_BOS`・漢字 1.8× 重み・`.u16`/`.u8` パッキング） |
 | **事前学習・評価** | **`taimatsu`** | 学習・`taimatsu eval-ppl`・`taimatsu export` |
 
@@ -29,18 +42,18 @@ Windows 11 x64（Ryzen 9 9950X, 16C/32T）上で、実コーパス（FineWeb-Edu
 ## 主な機能
 
 1. **決定論的マルチスレッド並列処理（`--threads N`）**
-   - 正規化・クレンジング・品質ゲート・デコンタミ・SHA-256/SimHash 指紋計算をバッチ並列化しつつ、`1T` と `16T` で**1 バイト単位まで完全一致**する出力を保証。
+   - バックグラウンド先行読込＋JSONL パース/エスケープ・正規化・クレンジング・品質ゲート・デコンタミ・指紋計算を全並列化しつつ、`1T` と `16T` で **1 バイト単位まで完全一致** する出力を保証。
 2. **Unicode 正規化（`--norm raw|safe|compat`）**
    - `safe`（既定）：全角英数→半角、半角カナ（濁点・半濁点結合含む）→全角カナ、制御文字・ゼロ幅文字・BOM を整理しつつ、**`Combu-Glyph` が活かす異体字（`﨑`, `髙` 等）を保持**。
 3. **ノイズ・構造クレンジング**
    - 日英ボイラープレート行除去（プライバシーポリシー、Cookie 警告、無断転載禁止等）、HTML タグ・エンティティ復元、Wikipedia 整形（`--wiki-clean`）、URL インライン除去（`--strip-urls`）、メール/IPv4 マスク（`--redact-pii`）。
 4. **ドメイン別品質ゲート（`--profile`）**
    - `auto` / `general-en` / `general-ja` / `combu-ime-ja` / `code`
-   - 文字数・日本語比率・記号率（コード/数式シグナル検出時は自動緩和）・連続同一文字・文字 N-gram 反復率（8-gram / 6-gram）。
+   - 文字数・日本語比率・記号率（コード/数式シグナル検出時は自動緩和）・連続同一文字・ローリング Rabin-Karp 反復率（8-gram / 6-gram）。
 5. **完全一致 + 近傍重複排除（Exact + Near-Dedup）**
-   - 自前 FIPS 180-4 SHA-256 による完全一致排除＋64-bit SimHash 4-band × 16-bit LSH によるハミング距離 `<= 3` の厳密近傍重複排除（見落とし 0）。
-6. **$O(L)$ ローリング Rabin-Karp ベンチマーク・デコンタミネーション**
-   - `.txt` / `.tsv`（Combu IME スイート）/ `.jsonl` / AJIMEE-Bench `evaluation_items.json` を自動読み込みし、ベンチマーク件数が 100 倍（100→10,000 件）になっても走査時間増 `+4.1%` で高速除外。
+   - 自前 FIPS 180-4 SHA-256 完全一致排除＋**64-bin Densified One-Permutation MinHash（OPH-64）＋ 8-band LSH**（日本語 2-gram / 英語 4-gram 適応シャイングルにより、日英ともに **F1 99.94%**）。
+6. **$O(L)$ Bloom + ローリング Rabin-Karp ベンチマーク・デコンタミネーション**
+   - `.txt` / `.tsv`（Combu IME スイート）/ `.jsonl` / AJIMEE-Bench `evaluation_items.json` を 32 KiB L1/L2 常駐 Bloom フィルタ＋厳密 N-gram ハッシュ集合に格納し、**387–497 MiB/s・再現率 100.0% / 誤検出 0** で高速除外。
 7. **再現性のある Train/Val 分離・カリキュラム配合・監査**
    - 重複排除後の SHA-256 に基づく決定論的 `train.jsonl` / `val.jsonl` 分割と `dataset_manifest.json` 出力。
    - `combu-corpus mix` による WSD ステージ配合および `ctok train` 向け多言語サブセット作成。

@@ -43,9 +43,9 @@ COMBU_BIN = REPO_ROOT / "target" / "release" / ("combu-corpus.exe" if os.name ==
 RESULTS_DIR = REPO_ROOT / "docs" / "results"
 RESULTS_JSON = RESULTS_DIR / "benchmark_results.json"
 
-DEFAULT_EN_SRC = Path(r"D:\works\projects\research\llm\taimatsu\data\fw_train.jsonl")
-DEFAULT_JA_SRC = Path(r"D:\works\pnp\llm-ime\.build\combu_v4\stage1_ja_full_links\clean_ja_v2_wiki_decontam.jsonl")
-DEFAULT_AJIMEE = Path(r"D:\works\pnp\llm-ime\.build\eval\AJIMEE-Bench\JWTD_v2\v2\evaluation_items.json")
+DEFAULT_EN_SRC = Path(os.environ.get("COMBU_BENCH_EN_SRC", "")) if os.environ.get("COMBU_BENCH_EN_SRC") else None
+DEFAULT_JA_SRC = Path(os.environ.get("COMBU_BENCH_JA_SRC", "")) if os.environ.get("COMBU_BENCH_JA_SRC") else None
+DEFAULT_AJIMEE = Path(os.environ.get("COMBU_BENCH_DECONTAM", "")) if os.environ.get("COMBU_BENCH_DECONTAM") else None
 
 
 def run_monitored_subprocess(
@@ -109,7 +109,7 @@ def prepare_shards(tmp_dir: Path, en_docs: int, ja_docs: int) -> dict[str, Any]:
     info: dict[str, Any] = {}
 
     # 1. EN FineWeb-Edu shard
-    if DEFAULT_EN_SRC.exists():
+    if DEFAULT_EN_SRC is not None and DEFAULT_EN_SRC.exists():
         n = 0
         with DEFAULT_EN_SRC.open("r", encoding="utf-8", errors="replace") as fin, en_path.open(
             "w", encoding="utf-8"
@@ -136,7 +136,7 @@ def prepare_shards(tmp_dir: Path, en_docs: int, ja_docs: int) -> dict[str, Any]:
     info["en_bytes"] = en_path.stat().st_size
 
     # 2. JA Wikipedia shard (normalized to {"text": lc + ex} so every framework reads identical schema!)
-    if DEFAULT_JA_SRC.exists():
+    if DEFAULT_JA_SRC is not None and DEFAULT_JA_SRC.exists():
         n = 0
         with DEFAULT_JA_SRC.open("r", encoding="utf-8", errors="replace") as fin, ja_path.open(
             "w", encoding="utf-8"
@@ -168,7 +168,7 @@ def prepare_shards(tmp_dir: Path, en_docs: int, ja_docs: int) -> dict[str, Any]:
     info["ja_bytes"] = ja_path.stat().st_size
 
     # 3. Benchmark file (real AJIMEE-Bench v2 if present)
-    if DEFAULT_AJIMEE.exists():
+    if DEFAULT_AJIMEE is not None and DEFAULT_AJIMEE.exists():
         shutil.copyfile(DEFAULT_AJIMEE, bench_path)
         info["bench_source"] = "AJIMEE-Bench v2 (evaluation_items.json)"
     else:

@@ -1,13 +1,26 @@
-# `combu-corpus`
+<h1 align="center">combu-corpus</h1>
+
+<p align="center">
+  <img alt="Version v0.1.0" src="https://img.shields.io/badge/version-v0.1.0-35505B?style=for-the-badge&labelColor=182D36">
+  <img alt="Rust std-only" src="https://img.shields.io/badge/Rust-std--only-35505B?style=for-the-badge&labelColor=182D36&logo=rust&logoColor=white">
+  <a href="LICENSE"><img alt="License Apache-2.0" src="https://img.shields.io/badge/License-Apache--2.0-35505B?style=for-the-badge&labelColor=182D36"></a>
+  <a href="https://github.com/Altena-Works/combu-corpus/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/Altena-Works/combu-corpus/ci.yml?branch=main&style=for-the-badge&labelColor=182D36&color=35505B&label=CI&logo=githubactions&logoColor=white"></a>
+  <a href="docs/BENCHMARKS.md"><img alt="Docs Benchmarks" src="https://img.shields.io/badge/Docs-Benchmarks-35505B?style=for-the-badge&labelColor=182D36&logo=readthedocs&logoColor=white"></a>
+  <a href="https://github.com/sponsors/4ltena"><img alt="Sponsor 4ltena" src="https://img.shields.io/badge/Sponsor-4ltena-35505B?style=for-the-badge&labelColor=182D36&logo=githubsponsors&logoColor=white"></a>
+</p>
+
+<p align="center">
+  <strong>English</strong> · <a href="README.ja.md" lang="ja">日本語</a>
+</p>
 
 Zero-dependency (`std`-only) Pure-Rust raw text preprocessing, deduplication, benchmark decontamination, and curriculum mixing pipeline for the **Combu / DeltaStream / Taimatsu** LLM stack.
 
-Sits directly between raw `.txt` / `.jsonl` corpora and [`combu-tokenizer`](../combu-tokenizer) (`ctok train` / `pack_corpus_ctok`) or [`taimatsu`](../../taimatsu) (`taimatsu tokenize`).
+Sits directly between raw `.txt` / `.jsonl` corpora and [`combu-tokenizer`](https://github.com/Altena-Works/combu-tokenizer) (`ctok train` / `pack_corpus_ctok`) or `taimatsu tokenize`.
 
 ```text
 raw .txt / .jsonl
   │
-  ▼  combu-corpus clean   (normalize → clean → quality gate → decontam → SHA-256 + SimHash dedup → train/val split)
+  ▼  combu-corpus clean   (normalize → clean → quality gate → decontam → SHA-256 + OPH-64 MinHash LSH → train/val split)
 clean train.jsonl / val.jsonl + dataset_manifest.json
   │
   ▼  combu-corpus mix     (WSD curriculum stage mixing OR balanced JA/EN/Code subset for ctok train)
@@ -36,26 +49,27 @@ Measured on Windows 11 x64 (Ryzen 9 9950X, 16C/32T) over real FineWeb-Edu EN (10
 
 ```text
 combu-corpus/
+├── .github/workflows/ci.yml           # Cross-platform CI (fmt, clippy, test, accuracy audit)
 ├── Cargo.toml                         # Rust workspace (std-only, zero external deps)
 ├── crates/
 │   ├── combu-corpus/                  # Core library (normalize, clean, quality, dedup, decontam, split, io, sha256)
 │   └── combu-corpus-cli/              # CLI binary: `combu-corpus` (clean, mix, decontam-check, inspect)
-├── benches/                           # Comparative benchmark harness & SVG renderer
+├── benches/                           # Comparative benchmark harness, accuracy audit & SVG renderer
 └── docs/
-    ├── BENCHMARKS.md                  # Full comparative benchmark report
-    ├── assets/                        # Rendered SVG dashboard
+    ├── BENCHMARKS.md                  # Full comparative benchmark & accuracy report
+    ├── assets/                        # Rendered sharp-corner SVG dashboard
     └── results/                       # Raw JSON benchmark measurements
 ```
 
 ## Features
 
-- **Zero external dependencies**: Pure Rust `std` only (`480 KiB` binary, offline build).
-- **Deterministic multi-threading (`--threads N`)**: Parallel batch normalization, cleaning, quality gating, rolling Rabin-Karp decontamination, and SHA-256/SimHash fingerprinting with **byte-identical output** at any thread count.
+- **Zero external dependencies**: Pure Rust `std` only (`584 KiB` binary, offline build).
+- **Deterministic multi-threading (`--threads N`)**: Overlapped background I/O + parallel JSONL parse/escape, normalization, cleaning, quality gating, decontamination, and fingerprinting with **byte-identical output** at any thread count.
 - **Combu-Glyph–safe Unicode normalization (`--norm safe`)**: Folds fullwidth ASCII & halfwidth katakana (with dakuten/handakuten composition), strips control/zero-width/BOM characters, while **preserving CJK variant kanji (`﨑`, `髙`, etc.)** for `Combu-Glyph`.
 - **Structural cleaning**: EN/JA web boilerplate removal, HTML tag/entity cleanup, Wikipedia markup & mega-parenthetical stripping (`--wiki-clean`), optional URL stripping & PII redaction (`--redact-pii`).
-- **Domain-aware quality gates**: Built-in `auto`, `general-en`, `general-ja`, `combu-ime-ja`, and `code` profiles (automatic code/math symbol-ratio relaxation, N-gram repetition ceiling, single-char run filter).
-- **Exact + Near Deduplication**: FIPS 180-4 SHA-256 exact dedup + 64-bit SimHash with 4-band × 16-bit pigeonhole LSH (exact Hamming distance `<= 3`, 0 false negatives).
-- **`O(L)` Rolling Rabin-Karp Benchmark Decontamination**: Indexes `.txt`, `.tsv` (IME suites), `.jsonl`, and AJIMEE-Bench `.json` evaluation files into normalized exact + rolling N-gram hash sets (`+4.1%` time across a `100×` increase in benchmark items).
+- **Domain-aware quality gates**: Built-in `auto`, `general-en`, `general-ja`, `combu-ime-ja`, and `code` profiles (automatic code/math symbol-ratio relaxation, rolling N-gram repetition ceiling, single-char run filter).
+- **Exact + Near Deduplication**: FIPS 180-4 SHA-256 exact dedup + **64-bin Densified One-Permutation MinHash (OPH-64)** with 8-band LSH (CJK 2-gram / ASCII 4-gram adaptive shingles, **F1 99.94%** on both EN & short JA prose).
+- **`O(L)` Cache-Resident Bloom + Rolling Rabin-Karp Benchmark Decontamination**: Indexes `.txt`, `.tsv` (IME suites), `.jsonl`, and AJIMEE-Bench `.json` evaluation files into a 32 KiB L1/L2-resident Bloom pre-filter + exact rolling N-gram hash sets (**387–497 MiB/s**, **100.0% recall / 0 FP**).
 - **Deterministic Post-Dedup Split & Mixing**: Hash-based `train.jsonl` / `val.jsonl` separation, optional Combu IME sentence splitting with `left_context`, optional paragraph grouping, and weighted curriculum mixing (`combu-corpus mix`).
 
 ## Quick Start
