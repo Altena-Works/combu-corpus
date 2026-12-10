@@ -573,7 +573,7 @@ def run_track_b(tmp_dir: Path, shard_info: dict[str, Any], repeats: int) -> list
     near_caught = drops.get("near_dup", 0)
     row = {
         "engine": "combu-corpus",
-        "method": "64-bit SimHash 4-band LSH (16T)",
+        "method": "64-bin Densified OPH MinHash 8-band LSH (16T)",
         "median_s": res["median_s"],
         "mib_per_s": round(size_mib / max(res["median_s"], 1e-6), 2),
         "docs_per_s": round(n_total / max(res["median_s"], 1e-6), 1),

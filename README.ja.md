@@ -19,12 +19,12 @@ Windows 11 x64（Ryzen 9 9950X, 16C/32T）上で、実コーパス（FineWeb-Edu
 
 | ベンチマーク | `combu-corpus` | `Polars 2.2` | `HF datasets 5.2` | `HF datatrove 0.10` | `datasketch 2.0` |
 |---|---:|---:|---:|---:|---:|
-| **EN FineWeb-Edu**（10k 文書, 45.7 MiB） | **249.7 MiB/s**（RSS 75 MiB, フル） | 110.4 MiB/s（RSS 291 MiB, 完全一致のみ） | 20.6 MiB/s（RSS 237 MiB） | 1.9 MiB/s*（RSS 124 MiB） | — |
-| **JA Wikipedia**（100k 文書, 19.9 MiB） | **96.9 MiB/s**（RSS 45 MiB, +AJIMEE） | 49.0 MiB/s（RSS 192 MiB, 完全一致のみ） | 9.9 MiB/s（RSS 161 MiB） | 8.3 MiB/s*（`kept=2`） | — |
-| **近傍重複排除**（5k + 重複 1k） | **206.5 MiB/s**（949/1000, RSS 32 MiB） | — | — | — | 0.58 MiB/s（910/1000, RSS 103 MiB） |
-| **コールドスタート / サイズ** | **4.0 ms**（588 KiB, 依存 0） | 314 ms | 951 ms | 539 ms | — |
+| **EN FineWeb-Edu**（10k 文書, 45.7 MiB） | **212.9 MiB/s**（RSS 75 MiB, フル） | 94.9 MiB/s（RSS 296 MiB, 完全一致のみ） | 19.3 MiB/s（RSS 227 MiB） | 1.8 MiB/s*（RSS 125 MiB） | — |
+| **JA Wikipedia**（100k 文書, 19.9 MiB） | **94.6 MiB/s**（RSS 53 MiB, +AJIMEE） | 47.3 MiB/s（RSS 187 MiB, 完全一致のみ） | 9.5 MiB/s（RSS 162 MiB） | 7.7 MiB/s*（`kept=2`） | — |
+| **近傍重複排除**（5k + 重複 1k） | **152.3 MiB/s**（1006/1000, RSS 35 MiB, F1 99.9%） | — | — | — | 0.55 MiB/s（910/1000, RSS 102 MiB） |
+| **コールドスタート / サイズ** | **5.0 ms**（584 KiB, 依存 0） | 381 ms | 1,145 ms | 640 ms | — |
 
-> \* `datatrove` はフィルタのみ（重複排除・デコンタミなし）。日本語は外部形態素解析器（SpaCy/Sudachi）なしでは分かち書き前提の Gopher フィルタで 99.998% が棄却されます。`combu-corpus` は標準フルパイプライン（正規化＋清掃＋品質ゲート＋デコンタミ＋SHA-256＋SimHash LSH）での計測値です。
+> \* `datatrove` はフィルタのみ（重複排除・デコンタミなし）。日本語は外部形態素解析器（SpaCy/Sudachi）なしでは分かち書き前提の Gopher フィルタで 99.998% が棄却されます。`combu-corpus` は標準フルパイプライン（正規化＋清掃＋品質ゲート＋デコンタミ＋SHA-256＋Densified OPH-64 MinHash LSH）での計測値です。
 
 ## 主な機能
 

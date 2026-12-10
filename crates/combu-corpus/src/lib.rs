@@ -29,7 +29,7 @@ use std::time::Instant;
 
 use crate::clean::{clean_text, CleanConfig};
 use crate::decontam::DecontamIndex;
-use crate::dedup::{compute_fingerprint_canonical, DedupOutcome, Deduplicator};
+use crate::dedup::{compute_fingerprint_canonical, DedupOutcome, Deduplicator, NearSig};
 use crate::io::{
     collect_input_files, extract_jsonl_doc, format_jsonl_record_bytes,
     split_ja_sentences_with_context, stream_documents, stream_raw_jsonl_batches,
@@ -193,6 +193,7 @@ pub fn run_clean_pipeline(cfg: &PipelineConfig) -> std::io::Result<PipelineRepor
         Ok(())
     };
 
+    #[allow(clippy::large_enum_variant)]
     enum UnitResult {
         Dropped(&'static str),
         Ready {
@@ -203,7 +204,7 @@ pub fn run_clean_pipeline(cfg: &PipelineConfig) -> std::io::Result<PipelineRepor
             n_chars: u64,
             lang: &'static str,
             sha_prefix: [u8; 16],
-            simhash: u64,
+            near_sig: NearSig,
         },
     }
 
@@ -245,7 +246,7 @@ pub fn run_clean_pipeline(cfg: &PipelineConfig) -> std::io::Result<PipelineRepor
                 out.push(UnitResult::Dropped("decontam_excluded"));
                 continue;
             }
-            let (sha_prefix, simhash) =
+            let (sha_prefix, near_sig) =
                 compute_fingerprint_canonical(&canon, cfg.enable_near_dedup);
             let n_chars = if full_text.is_ascii() {
                 full_text.len() as u64
@@ -260,7 +261,7 @@ pub fn run_clean_pipeline(cfg: &PipelineConfig) -> std::io::Result<PipelineRepor
                     n_chars,
                     lang: lang_str,
                     sha_prefix,
-                    simhash,
+                    near_sig,
                 });
             } else {
                 let ime_pair = lc_opt.as_deref().map(|lc| (lc, body.as_str()));
@@ -272,7 +273,7 @@ pub fn run_clean_pipeline(cfg: &PipelineConfig) -> std::io::Result<PipelineRepor
                     n_chars,
                     lang: lang_str,
                     sha_prefix,
-                    simhash,
+                    near_sig,
                 });
             }
         }
@@ -326,11 +327,11 @@ pub fn run_clean_pipeline(cfg: &PipelineConfig) -> std::io::Result<PipelineRepor
                         n_chars,
                         lang,
                         sha_prefix,
-                        simhash,
+                        near_sig,
                     } => {
                         report.candidate_units += 1;
                         let sha_prefix =
-                            match dedup.check_and_insert_precomputed(sha_prefix, simhash) {
+                            match dedup.check_and_insert_precomputed(sha_prefix, near_sig) {
                                 DedupOutcome::Unique { sha256_prefix, .. } => sha256_prefix,
                                 DedupOutcome::ExactDuplicate => {
                                     *report

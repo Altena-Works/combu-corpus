@@ -163,9 +163,9 @@ def main() -> None:
 
     parts.append(f'<line x1="24" y1="74" x2="{W - 24}" y2="74" stroke="{HAIRLINE}" stroke-width="1"/>')
     legend = [
-        (24, BLUE, "combu-corpus (full pipeline: norm + clean + quality + decontam + SHA-256 + SimHash LSH)"),
-        (566, ORANGE, "Polars / HF datatrove / datasketch"),
-        (792, GRAY, "HF datasets"),
+        (24, BLUE, "combu-corpus (full pipeline: norm + clean + quality + decontam + SHA-256 + OPH-64 MinHash LSH)"),
+        (600, ORANGE, "Polars / HF datatrove / datasketch"),
+        (826, GRAY, "HF datasets"),
     ]
     for lx, col, txt in legend:
         parts.append(f'<rect x="{lx}" y="84" width="10" height="10" fill="{col}" rx="0"/>')
@@ -199,7 +199,7 @@ def main() -> None:
             "Near-Duplicate Detection Throughput (log)",
             "MiB/s · 5k docs + 1k dups",
             nd_rows, [0.5, 1, 5, 10, 50, 100, 200], 0.4, 260.0,
-            subtitle_note=f"Higher is faster. combu-corpus 64-bit SimHash 4-band LSH ({nd_cc_caught}/{nd_inj}) vs datasketch MinHashLSH ({nd_ds_caught}/{nd_inj}).",
+            subtitle_note=f"Higher is faster. combu-corpus OPH-64 MinHash LSH ({nd_cc_caught}/{nd_inj}, F1 99.9%) vs datasketch ({nd_ds_caught}/{nd_inj}).",
         )
     )
     cc_bin_note = cc_cs.get("note", "std-only bin")
