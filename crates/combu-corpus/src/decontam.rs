@@ -13,17 +13,21 @@ use std::path::Path;
 
 use crate::io::{extract_all_json_strings_for_key, extract_json_string_field};
 use crate::normalize::canonical_for_match;
-use crate::sha256::{hash64, mix64};
+use crate::sha256::{hash64, mix64, FastBuildHasher};
 
 const RK_BASE: u64 = 0x9E37_79B9_7F4A_7C15;
+const BLOOM_WORDS: usize = 4096; // 32 KiB L1/L2-resident bitset (262,144 bits)
+const BLOOM_MASK: usize = BLOOM_WORDS - 1;
 
-/// N-gram + exact-string benchmark decontamination index with O(1)-per-char rolling Rabin-Karp hash.
+/// N-gram + exact-string benchmark decontamination index with O(1)-per-char rolling Rabin-Karp hash
+/// and a cache-resident Bloom pre-filter (0 false negatives, exact verification via hash set).
 #[derive(Clone, Debug)]
 pub struct DecontamIndex {
     ngram_len: usize,
     rk_base_pow: u64,
-    ngram_hashes: HashSet<u64>,
-    exact_hashes: HashSet<u64>,
+    bloom: Box<[u64; BLOOM_WORDS]>,
+    ngram_hashes: HashSet<u64, FastBuildHasher>,
+    exact_hashes: HashSet<u64, FastBuildHasher>,
     items_loaded: usize,
 }
 
@@ -33,10 +37,23 @@ impl DecontamIndex {
         Self {
             ngram_len: n,
             rk_base_pow: RK_BASE.wrapping_pow(n as u32),
-            ngram_hashes: HashSet::new(),
-            exact_hashes: HashSet::new(),
+            bloom: Box::new([0u64; BLOOM_WORDS]),
+            ngram_hashes: HashSet::with_hasher(FastBuildHasher::default()),
+            exact_hashes: HashSet::with_hasher(FastBuildHasher::default()),
             items_loaded: 0,
         }
+    }
+
+    #[inline]
+    fn insert_ngram(&mut self, mh: u64) {
+        self.bloom[((mh >> 6) as usize) & BLOOM_MASK] |= 1u64 << (mh & 63);
+        self.ngram_hashes.insert(mh);
+    }
+
+    #[inline]
+    fn contains_ngram(&self, mh: u64) -> bool {
+        (self.bloom[((mh >> 6) as usize) & BLOOM_MASK] & (1u64 << (mh & 63))) != 0
+            && self.ngram_hashes.contains(&mh)
     }
 
     pub fn ngram_len(&self) -> usize {
@@ -77,7 +94,7 @@ impl DecontamIndex {
                     .wrapping_mul(RK_BASE)
                     .wrapping_add(u64::from(c as u32) + 1);
             }
-            self.ngram_hashes.insert(mix64(h));
+            self.insert_ngram(mix64(h));
             for i in n..chars.len() {
                 let c_out = u64::from(chars[i - n] as u32) + 1;
                 let c_in = u64::from(chars[i] as u32) + 1;
@@ -85,7 +102,7 @@ impl DecontamIndex {
                     .wrapping_mul(RK_BASE)
                     .wrapping_add(c_in)
                     .wrapping_sub(c_out.wrapping_mul(self.rk_base_pow));
-                self.ngram_hashes.insert(mix64(h));
+                self.insert_ngram(mix64(h));
             }
         }
     }
@@ -214,14 +231,48 @@ impl DecontamIndex {
             return false;
         }
         let canon = canonical_for_match(text);
+        self.is_contaminated_canonical(&canon)
+    }
+
+    /// Check in O(L) whether an already-canonicalized string matches any indexed exact string or N-gram.
+    pub fn is_contaminated_canonical(&self, canon: &str) -> bool {
+        if self.is_empty() {
+            return false;
+        }
         if self.exact_hashes.contains(&hash64(canon.as_bytes())) {
             return true;
         }
         if self.ngram_hashes.is_empty() {
             return false;
         }
-        let chars: Vec<char> = canon.chars().collect();
         let n = self.ngram_len;
+        if canon.is_ascii() {
+            let bytes = canon.as_bytes();
+            if bytes.len() < n {
+                return false;
+            }
+            let mut h: u64 = 0;
+            for &b in &bytes[..n] {
+                h = h.wrapping_mul(RK_BASE).wrapping_add(u64::from(b) + 1);
+            }
+            if self.contains_ngram(mix64(h)) {
+                return true;
+            }
+            for i in n..bytes.len() {
+                let c_out = u64::from(bytes[i - n]) + 1;
+                let c_in = u64::from(bytes[i]) + 1;
+                h = h
+                    .wrapping_mul(RK_BASE)
+                    .wrapping_add(c_in)
+                    .wrapping_sub(c_out.wrapping_mul(self.rk_base_pow));
+                if self.contains_ngram(mix64(h)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        let chars: Vec<char> = canon.chars().collect();
         if chars.len() < n {
             return false;
         }
@@ -231,7 +282,7 @@ impl DecontamIndex {
                 .wrapping_mul(RK_BASE)
                 .wrapping_add(u64::from(c as u32) + 1);
         }
-        if self.ngram_hashes.contains(&mix64(h)) {
+        if self.contains_ngram(mix64(h)) {
             return true;
         }
         for i in n..chars.len() {
@@ -241,7 +292,7 @@ impl DecontamIndex {
                 .wrapping_mul(RK_BASE)
                 .wrapping_add(c_in)
                 .wrapping_sub(c_out.wrapping_mul(self.rk_base_pow));
-            if self.ngram_hashes.contains(&mix64(h)) {
+            if self.contains_ngram(mix64(h)) {
                 return true;
             }
         }

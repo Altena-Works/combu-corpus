@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 
 use crate::clean::count_urls;
-use crate::sha256::hash64;
+use crate::sha256::{mix64, FastBuildHasher};
 
 /// Coarse language / domain classification.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -161,6 +161,39 @@ pub fn is_ja_char(c: char) -> bool {
 }
 
 pub fn analyze_chars(text: &str) -> CharStats {
+    if text.is_ascii() {
+        let bytes = text.as_bytes();
+        let mut ascii_alnum = 0usize;
+        let mut symbol = 0usize;
+        let mut prev = 0u8;
+        let mut run = 0usize;
+        let mut max_run = 0usize;
+        for &b in bytes {
+            if b.is_ascii_alphanumeric() {
+                ascii_alnum += 1;
+            } else if !b.is_ascii_whitespace() {
+                symbol += 1;
+            }
+            if b == prev && !b.is_ascii_whitespace() {
+                run += 1;
+            } else {
+                run = 1;
+                prev = b;
+            }
+            if run > max_run {
+                max_run = run;
+            }
+        }
+        return CharStats {
+            total: bytes.len(),
+            ja: 0,
+            kanji: 0,
+            ascii_alnum,
+            symbol,
+            max_run,
+        };
+    }
+
     let mut total = 0usize;
     let mut ja = 0usize;
     let mut kanji = 0usize;
@@ -232,7 +265,7 @@ pub fn detect_lang(text: &str, stats: &CharStats) -> DocLang {
     let ascii_ratio = stats.ascii_alnum as f32 / stats.total as f32;
     if ja_ratio >= 0.25 {
         DocLang::Ja
-    } else if looks_like_code_or_math(text) && (stats.symbol as f32 / stats.total as f32) >= 0.08 {
+    } else if (stats.symbol as f32 / stats.total as f32) >= 0.08 && looks_like_code_or_math(text) {
         DocLang::Code
     } else if ascii_ratio >= 0.50 {
         DocLang::En
@@ -241,29 +274,71 @@ pub fn detect_lang(text: &str, stats: &CharStats) -> DocLang {
     }
 }
 
-/// Fast O(1)-bounded char N-gram repetition ratio (0.0 = all unique, 1.0 = completely repeated).
+/// Fast O(1)-per-char rolling Rabin-Karp char N-gram repetition ratio (0.0 = all unique, 1.0 = completely repeated).
 /// Samples up to `max_sample_chars` characters with stride 2 for high throughput.
 pub fn repetition_ngram_ratio(text: &str, n: usize, max_sample_chars: usize) -> f32 {
-    let chars: Vec<char> = text.chars().take(max_sample_chars).collect();
-    if chars.len() < n * 3 {
+    const RK_BASE: u64 = 0x9E37_79B9_7F4A_7C15;
+    if n == 0 {
         return 0.0;
     }
-    let mut seen: HashSet<u64> = HashSet::new();
-    let mut total = 0usize;
-    let mut buf = Vec::with_capacity(n * 4);
-    let mut i = 0usize;
-    while i + n <= chars.len() {
-        buf.clear();
-        for &c in &chars[i..i + n] {
-            let mut tmp = [0u8; 4];
-            buf.extend_from_slice(c.encode_utf8(&mut tmp).as_bytes());
+    if text.is_ascii() {
+        let b = text.as_bytes();
+        let len = b.len().min(max_sample_chars);
+        if len < n * 3 {
+            return 0.0;
         }
-        seen.insert(hash64(&buf));
-        total += 1;
-        i += 2;
+        let total = (len - n) / 2 + 1;
+        let mut seen: HashSet<u64, FastBuildHasher> =
+            HashSet::with_capacity_and_hasher(total, FastBuildHasher::default());
+        let base_pow = RK_BASE.wrapping_pow(n as u32);
+        let mut h: u64 = 0;
+        for &ch in &b[..n] {
+            h = h.wrapping_mul(RK_BASE).wrapping_add(u64::from(ch) + 1);
+        }
+        seen.insert(mix64(h));
+        for i in n..len {
+            let c_out = u64::from(b[i - n]) + 1;
+            let c_in = u64::from(b[i]) + 1;
+            h = h
+                .wrapping_mul(RK_BASE)
+                .wrapping_add(c_in)
+                .wrapping_sub(c_out.wrapping_mul(base_pow));
+            if (i - n + 1) & 1 == 0 {
+                seen.insert(mix64(h));
+            }
+        }
+        return 1.0 - (seen.len() as f32 / total as f32);
     }
-    if total == 0 {
+
+    let mut chars_buf = [0u32; 2048];
+    let cap = max_sample_chars.min(2048);
+    let mut len = 0usize;
+    for ch in text.chars().take(cap) {
+        chars_buf[len] = ch as u32;
+        len += 1;
+    }
+    if len < n * 3 {
         return 0.0;
+    }
+    let total = (len - n) / 2 + 1;
+    let mut seen: HashSet<u64, FastBuildHasher> =
+        HashSet::with_capacity_and_hasher(total, FastBuildHasher::default());
+    let base_pow = RK_BASE.wrapping_pow(n as u32);
+    let mut h: u64 = 0;
+    for &c in &chars_buf[..n] {
+        h = h.wrapping_mul(RK_BASE).wrapping_add(u64::from(c) + 1);
+    }
+    seen.insert(mix64(h));
+    for i in n..len {
+        let c_out = u64::from(chars_buf[i - n]) + 1;
+        let c_in = u64::from(chars_buf[i]) + 1;
+        h = h
+            .wrapping_mul(RK_BASE)
+            .wrapping_add(c_in)
+            .wrapping_sub(c_out.wrapping_mul(base_pow));
+        if (i - n + 1) & 1 == 0 {
+            seen.insert(mix64(h));
+        }
     }
     1.0 - (seen.len() as f32 / total as f32)
 }

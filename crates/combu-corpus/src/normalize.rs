@@ -42,6 +42,9 @@ impl NormMode {
 
 /// Normalize text according to `mode`, trimming outer whitespace and collapsing excessive blank lines.
 pub fn normalize_text(input: &str, mode: NormMode) -> String {
+    if input.is_ascii() {
+        return normalize_ascii(input, mode);
+    }
     let mut out = String::with_capacity(input.len());
     let mut chars = input.chars().peekable();
     let mut prev_was_space = false;
@@ -156,9 +159,93 @@ pub fn normalize_text(input: &str, mode: NormMode) -> String {
     out
 }
 
+/// Fast byte-level ASCII normalization path (exact parity with the general Unicode path).
+fn normalize_ascii(input: &str, mode: NormMode) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut prev_was_space = false;
+    let mut consecutive_newlines = 0usize;
+    let mut i = 0usize;
+
+    while i < bytes.len() {
+        let b = bytes[i];
+        i += 1;
+        if b == b'\r' {
+            if i < bytes.len() && bytes[i] == b'\n' {
+                i += 1;
+            }
+            if !out.is_empty() && consecutive_newlines < 2 {
+                if out.last() == Some(&b' ') {
+                    out.pop();
+                }
+                out.push(b'\n');
+                consecutive_newlines += 1;
+            }
+            prev_was_space = false;
+            continue;
+        }
+        if b == b'\n' {
+            if !out.is_empty() && consecutive_newlines < 2 {
+                if out.last() == Some(&b' ') {
+                    out.pop();
+                }
+                out.push(b'\n');
+                consecutive_newlines += 1;
+            }
+            prev_was_space = false;
+            continue;
+        }
+        if (b < 0x20 && b != b'\t') || b == 0x7F {
+            continue;
+        }
+        if mode == NormMode::Raw {
+            out.push(b);
+            consecutive_newlines = 0;
+            continue;
+        }
+        if b == b' ' || b == b'\t' {
+            if !out.is_empty() && out.last() != Some(&b'\n') && !prev_was_space {
+                out.push(b);
+                prev_was_space = b == b' ';
+            }
+            continue;
+        }
+        out.push(b);
+        prev_was_space = false;
+        consecutive_newlines = 0;
+    }
+
+    while matches!(out.last(), Some(b'\n' | b' ')) {
+        out.pop();
+    }
+    // SAFETY: `out` only contains ASCII bytes copied from `input`.
+    unsafe { String::from_utf8_unchecked(out) }
+}
+
 /// Aggressive canonical form used specifically for decontamination & near-dedup matching:
 /// folds whitespace, lowercases ASCII, folds fullwidth ASCII/kana and smart punctuation.
 pub fn canonical_for_match(input: &str) -> String {
+    if input.is_ascii() {
+        let bytes = input.as_bytes();
+        let mut out = Vec::with_capacity(bytes.len());
+        let mut prev_sp = false;
+        for &b in bytes {
+            if b.is_ascii_whitespace() {
+                if !out.is_empty() && !prev_sp {
+                    out.push(b' ');
+                    prev_sp = true;
+                }
+            } else if b >= 0x20 && b != 0x7F {
+                out.push(b.to_ascii_lowercase());
+                prev_sp = false;
+            }
+        }
+        if out.last() == Some(&b' ') {
+            out.pop();
+        }
+        // SAFETY: `out` only contains valid ASCII bytes.
+        return unsafe { String::from_utf8_unchecked(out) };
+    }
     let norm = normalize_text(input, NormMode::Compat);
     let mut out = String::with_capacity(norm.len());
     let mut prev_sp = false;
@@ -168,6 +255,9 @@ pub fn canonical_for_match(input: &str) -> String {
                 out.push(' ');
                 prev_sp = true;
             }
+        } else if ch.is_ascii() {
+            out.push(ch.to_ascii_lowercase());
+            prev_sp = false;
         } else {
             for lc in ch.to_lowercase() {
                 out.push(lc);

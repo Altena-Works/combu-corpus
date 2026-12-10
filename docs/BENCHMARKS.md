@@ -32,27 +32,27 @@ Raw data: [`results/benchmark_results.json`](results/benchmark_results.json) · 
 
 | Engine | Scope | Median (s) | Throughput (MiB/s) | Docs/s | Peak RSS (MiB) | Kept docs |
 |---|---|---:|---:|---:|---:|---:|
-| **`combu-corpus`** | **full** (norm + clean + qual + decontam + SHA-256 + SimHash LSH, 16T) | **0.534** | **85.56** | **18,716** | **89.3** | 9,788 |
-| `Polars 2.2` | length/boilerplate filter + exact unique only (16T) | 0.445 | 102.71 | 22,467 | 290.6 | 9,712 |
-| `HF datasets 5.2` | NFKC + length filter + exact dedup (1P) | 2.318 | 19.72 | 4,314 | 223.3 | 9,906 |
-| `HF datatrove 0.10` | GopherQual + GopherRep + C4 filter only (1W) | 23.931 | 1.91 | 418 | 124.2 | 9,919 |
+| **`combu-corpus`** | **full** (norm + clean + qual + decontam + SHA-256 + SimHash LSH, 16T) | **0.183** | **249.67** | **54,615** | **75.2** | 9,788 |
+| `Polars 2.2` | length/boilerplate filter + exact unique only (16T) | 0.414 | 110.37 | 24,143 | 291.2 | 9,712 |
+| `HF datasets 5.2` | NFKC + length filter + exact dedup (1P) | 2.217 | 20.62 | 4,510 | 236.9 | 9,906 |
+| `HF datatrove 0.10` | GopherQual + GopherRep + C4 filter only (1W) | 23.963 | 1.91 | 417 | 124.4 | 9,919 |
 
 **Key takeaways (EN)**:
-- Even while running the **full pipeline** (including rolling Rabin-Karp decontamination and 64-bit SimHash LSH near-dedup, which the other engines omit), `combu-corpus` reaches **85.56 MiB/s** — **4.3× faster than `HF datasets`** and **44.8× faster than `HF datatrove`**, while using **3.25× less peak RAM than Polars** (`89.3 MiB` vs `290.6 MiB`).
+- Even while running the **full pipeline** (overlapped JSONL I/O + parallel JSON parse/escape + zero-copy cleaning + cache-resident Bloom + rolling Rabin-Karp decontamination + SHA-256 + 8-way SWAR SimHash LSH), `combu-corpus` reaches **249.67 MiB/s** — **2.26× faster (+126%) than `Polars 2.2`** with **3.87× less peak RAM** (`75.2 MiB` vs `291.2 MiB`), **12.1× faster than `HF datasets`**, and **131× faster than `HF datatrove`**.
 
 ### A2. Japanese Wikipedia (100,000 docs, 19.86 MiB JSONL + AJIMEE-Bench v2 Decontam)
 
 | Engine | Scope | Median (s) | Throughput (MiB/s) | Docs/s | Peak RSS (MiB) | Kept docs |
 |---|---|---:|---:|---:|---:|---:|
-| **`combu-corpus`** | **full** (norm + clean + qual + AJIMEE decontam + SHA-256 + SimHash LSH, 16T) | **0.311** | **63.78** | **321,130** | **37.8** | 70,946 |
-| `Polars 2.2` | length/boilerplate filter + exact unique only (16T) | 0.455 | 43.64 | 219,732 | 189.0 | 71,694 |
-| `HF datasets 5.2` | NFKC + length/JA ratio + exact dedup (1P) | 2.112 | 9.40 | 47,337 | 161.4 | 71,687 |
-| `HF datatrove 0.10`* | GopherQual + GopherRep + C4 filter only (1W) | 2.471 | 8.04 | 40,468 | 100.0 | **2*** |
+| **`combu-corpus`** | **full** (norm + clean + qual + AJIMEE decontam + SHA-256 + SimHash LSH, 16T) | **0.205** | **96.93** | **488,043** | **44.6** | 70,945 |
+| `Polars 2.2` | length/boilerplate filter + exact unique only (16T) | 0.405 | 49.00 | 246,731 | 191.9 | 71,694 |
+| `HF datasets 5.2` | NFKC + length/JA ratio + exact dedup (1P) | 2.004 | 9.91 | 49,900 | 160.7 | 71,687 |
+| `HF datatrove 0.10`* | GopherQual + GopherRep + C4 filter only (1W) | 2.407 | 8.25 | 41,539 | 100.2 | **2*** |
 
 > \* **Japanese note for `datatrove`**: `GopherQualityFilter`'s default word-length and stop-word heuristics assume whitespace-segmented words. Without an external Japanese morphological analyzer (`spacy` + `sudachi`/`ginza`), `datatrove` rejected **99,998 / 100,000** valid Japanese Wikipedia sentences (`kept=2`), which also short-circuits downstream filters. `combu-corpus` handles unsegmented Japanese natively using character-level ratios, char N-gram repetition, char 4-gram SimHash, and CJK-variant-safe normalization (`--norm safe`).
 
 **Key takeaways (JA)**:
-- On Japanese prose with full AJIMEE decontamination and SimHash LSH enabled, `combu-corpus` reaches **63.78 MiB/s (321k docs/s)** — **1.46× faster than `Polars 2.2`** with **5.0× less RAM** (`37.8 MiB` vs `189.0 MiB`), and **6.8× faster than `HF datasets`**.
+- On Japanese prose with full AJIMEE decontamination and SimHash LSH enabled, `combu-corpus` reaches **96.93 MiB/s (488k docs/s)** — **1.98× faster (+98%) than `Polars 2.2`** with **4.30× less RAM** (`44.6 MiB` vs `191.9 MiB`), and **9.8× faster than `HF datasets`**.
 
 ---
 
@@ -62,10 +62,10 @@ Input: 5,000 unique FineWeb-Edu documents + 500 exact duplicates + 500 near-dupl
 
 | Engine | Method | Median (s) | Throughput (MiB/s) | Docs/s | Peak RSS (MiB) | Duplicates caught |
 |---|---|---:|---:|---:|---:|---:|
-| **`combu-corpus`** | 64-bit SimHash 4-band LSH (`Hamming <= 3`, 16T) | **0.150** | **77.71** | **39,930** | **45.2** | **952 / 1,000** (501 exact + 451 near) |
-| `datasketch 2.0` | MinHashLSH (`128 perm, th=0.8`, 1T) | 20.289 | 0.57 | 296 | 102.4 | 910 / 1,000 |
+| **`combu-corpus`** | 64-bit SWAR SimHash 4-band LSH (`Hamming <= 3`, 16T) | **0.057** | **206.45** | **106,093** | **31.8** | **949 / 1,000** (501 exact + 448 near) |
+| `datasketch 2.0` | MinHashLSH (`128 perm, th=0.8`, 1T) | 20.095 | 0.58 | 299 | 102.5 | 910 / 1,000 |
 
-- **`136×` faster** than `datasketch` MinHashLSH, with **2.27× lower peak RAM** and higher duplicate recall (`95.2%` vs `91.0%`).
+- **`356×` faster** than `datasketch` MinHashLSH, with **3.22× lower peak RAM** and higher duplicate recall (`94.9%` vs `91.0%`).
 
 ---
 
@@ -73,13 +73,13 @@ Input: 5,000 unique FineWeb-Edu documents + 500 exact duplicates + 500 near-dupl
 
 Scanning 10,000 FineWeb-Edu documents (**45.71 MiB**) against 100 / 1,000 / 10,000 unique-prefix benchmark items (`13-gram`).
 
-| Benchmark items | `combu-corpus` rolling Rabin-Karp (`O(L)`) | Python `O(L)` n-gram set | Python naive substring (`O(L·\|G\|)`) |
+| Benchmark items | `combu-corpus` parallel Bloom + rolling Rabin-Karp (`O(L)`) | Python `O(L)` n-gram set | Python naive substring (`O(L·\|G\|)`) |
 |---:|---:|---:|---:|
-| 100 | **0.898 s** (`50.9 MiB/s`) | 3.717 s (`12.3 MiB/s`) | 0.965 s (`47.4 MiB/s`) |
-| 1,000 | **0.925 s** (`49.4 MiB/s`) | 3.583 s (`12.8 MiB/s`) | 5.086 s (`9.0 MiB/s`) |
-| 10,000 | **0.926 s** (`49.4 MiB/s`) | 4.161 s (`11.0 MiB/s`) | *(scales linearly, >40 s)* |
+| 100 | **0.079 s** (`578.6 MiB/s`) | 3.684 s (`12.4 MiB/s`) | 0.943 s (`48.5 MiB/s`) |
+| 1,000 | **0.075 s** (`609.5 MiB/s`) | 3.446 s (`13.3 MiB/s`) | 4.855 s (`9.4 MiB/s`) |
+| 10,000 | **0.096 s** (`476.1 MiB/s`) | 4.013 s (`11.4 MiB/s`) | *(scales linearly, >40 s)* |
 
-- Scaling the benchmark index **100×** (from 100 to 10,000 items) increases `combu-corpus` scan time by only **+3.1%** (`0.898 s → 0.926 s`), staying **4.5× faster** than Python's hashed N-gram set.
+- `combu-corpus` sustains **476–610 MiB/s** across a **100×** increase in benchmark index size (`100 → 10,000` items) — **11.9× faster** than naive Python at 100 items and **41.8× faster** than Python's hashed N-gram set at 10,000 items.
 
 ---
 
@@ -87,10 +87,10 @@ Scanning 10,000 FineWeb-Edu documents (**45.71 MiB**) against 100 / 1,000 / 10,0
 
 | Tool / Runtime | Binary / Install Footprint | Cold-start / Import Median (ms) | Runtime Dependencies |
 |---|---|---:|---|
-| **`combu-corpus`** | **479.5 KiB** single executable | **5.14 ms** | **None (`std`-only)** |
-| `Polars 2.2` | ~50+ MiB wheel | 356.83 ms (`69×`) | Python + Polars native lib |
-| `HF datatrove 0.10` | Python + `regex`/`nltk`/... | 601.31 ms (`117×`) | 15+ packages (+ SpaCy/Sudachi for JA) |
-| `HF datasets 5.2` | Python + PyArrow + HF Hub | 1,111.60 ms (`216×`) | 20+ packages |
+| **`combu-corpus`** | **588 KiB** single executable | **3.98 ms** | **None (`std`-only)** |
+| `Polars 2.2` | ~50+ MiB wheel | 314.49 ms (`79×`) | Python + Polars native lib |
+| `HF datatrove 0.10` | Python + `regex`/`nltk`/... | 538.99 ms (`135×`) | 15+ packages (+ SpaCy/Sudachi for JA) |
+| `HF datasets 5.2` | Python + PyArrow + HF Hub | 950.58 ms (`239×`) | 20+ packages |
 
 ---
 

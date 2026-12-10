@@ -177,7 +177,7 @@ def main() -> None:
             24, 108, pw, ph, "01",
             "EN FineWeb-Edu Pipeline Throughput (log)",
             f"MiB/s · {data['shards']['en_docs']:,} docs ({data['shards']['en_mib']:.1f} MiB)",
-            en_rows, [1, 2, 5, 10, 20, 50, 100, 200], 1.0, 200.0,
+            en_rows, [1, 2, 5, 10, 20, 50, 100, 250], 1.0, 300.0,
             subtitle_note="Higher is faster. Polars/datasets: filter+exact only; datatrove: filter only; combu-corpus: full pipeline.",
         )
     )
@@ -190,22 +190,26 @@ def main() -> None:
             subtitle_note="Higher is faster. datatrove rejects 99.998% of unsegmented JA (kept=2) without SpaCy/Sudachi.",
         )
     )
+    nd_cc_caught = cc_nd.get("total_dups_caught", 0)
+    nd_ds_caught = ds_nd.get("total_dups_caught", 0)
+    nd_inj = cc_nd.get("injected_dups", 1000)
     parts.append(
         render_log_bar_panel(
             24, 412, pw, ph, "03",
             "Near-Duplicate Detection Throughput (log)",
             "MiB/s · 5k docs + 1k dups",
-            nd_rows, [0.5, 1, 5, 10, 50, 100], 0.4, 120.0,
-            subtitle_note="Higher is faster. combu-corpus 64-bit SimHash 4-band LSH (952/1000) vs datasketch MinHashLSH (910/1000).",
+            nd_rows, [0.5, 1, 5, 10, 50, 100, 200], 0.4, 260.0,
+            subtitle_note=f"Higher is faster. combu-corpus 64-bit SimHash 4-band LSH ({nd_cc_caught}/{nd_inj}) vs datasketch MinHashLSH ({nd_ds_caught}/{nd_inj}).",
         )
     )
+    cc_bin_note = cc_cs.get("note", "std-only bin")
     parts.append(
         render_log_bar_panel(
             648, 412, pw, ph, "04",
             "Cold-Start / Import Latency (log)",
             "ms · lower is better",
             cs_rows, [5, 10, 50, 100, 500, 1000, 2000], 3.0, 2000.0,
-            subtitle_note="Lower is better. Median of 5 cold CLI/import invocations; combu-corpus is a single 480 KiB std-only binary.",
+            subtitle_note=f"Lower is better. Median of 5 cold CLI/import invocations; combu-corpus is a single {cc_bin_note} (0 deps).",
         )
     )
 

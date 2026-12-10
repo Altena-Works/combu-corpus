@@ -238,6 +238,46 @@ pub fn mix64(mut z: u64) -> u64 {
     z ^ (z >> 31)
 }
 
+/// Zero-overhead identity/fast hasher for pre-hashed keys (`u64`, `[u8; 16]` SHA-256 prefixes, `u16`).
+#[derive(Default)]
+pub struct FastKeyHasher {
+    state: u64,
+}
+
+impl std::hash::Hasher for FastKeyHasher {
+    #[inline]
+    fn finish(&self) -> u64 {
+        self.state
+    }
+
+    #[inline]
+    fn write(&mut self, bytes: &[u8]) {
+        if bytes.len() >= 8 {
+            self.state = u64::from_le_bytes([
+                bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+            ]);
+        } else {
+            let mut v = 0u64;
+            for (i, &b) in bytes.iter().enumerate() {
+                v |= u64::from(b) << (i * 8);
+            }
+            self.state = mix64(v);
+        }
+    }
+
+    #[inline]
+    fn write_u64(&mut self, i: u64) {
+        self.state = i;
+    }
+
+    #[inline]
+    fn write_u16(&mut self, i: u16) {
+        self.state = u64::from(i).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    }
+}
+
+pub type FastBuildHasher = std::hash::BuildHasherDefault<FastKeyHasher>;
+
 #[cfg(test)]
 mod tests {
     use super::*;

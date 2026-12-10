@@ -29,12 +29,13 @@ use std::time::Instant;
 
 use crate::clean::{clean_text, CleanConfig};
 use crate::decontam::DecontamIndex;
-use crate::dedup::{compute_fingerprint, DedupOutcome, Deduplicator};
+use crate::dedup::{compute_fingerprint_canonical, DedupOutcome, Deduplicator};
 use crate::io::{
-    collect_input_files, split_ja_sentences_with_context, stream_documents, write_json_escaped,
-    write_jsonl_record, TxtSplitMode,
+    collect_input_files, extract_jsonl_doc, format_jsonl_record_bytes,
+    split_ja_sentences_with_context, stream_documents, stream_raw_jsonl_batches,
+    write_json_escaped, write_jsonl_record, TxtSplitMode,
 };
-use crate::normalize::{normalize_text, NormMode};
+use crate::normalize::{canonical_for_match, normalize_text, NormMode};
 use crate::quality::{analyze_chars, check_quality, detect_lang, QualityConfig};
 use crate::split::is_val_doc;
 
@@ -146,8 +147,8 @@ pub fn run_clean_pipeline(cfg: &PipelineConfig) -> std::io::Result<PipelineRepor
 
     let train_path = cfg.output_dir.join("train.jsonl");
     let val_path = cfg.output_dir.join("val.jsonl");
-    let mut f_train = BufWriter::with_capacity(4 * 1024 * 1024, File::create(&train_path)?);
-    let mut f_val = BufWriter::with_capacity(1024 * 1024, File::create(&val_path)?);
+    let mut f_train = BufWriter::with_capacity(8 * 1024 * 1024, File::create(&train_path)?);
+    let mut f_val = BufWriter::with_capacity(2 * 1024 * 1024, File::create(&val_path)?);
 
     let mut report = PipelineReport {
         files_read: cfg.inputs.len(),
@@ -195,64 +196,92 @@ pub fn run_clean_pipeline(cfg: &PipelineConfig) -> std::io::Result<PipelineRepor
     enum UnitResult {
         Dropped(&'static str),
         Ready {
-            full_text: String,
-            body: String,
-            lc_opt: Option<String>,
+            /// Set when `group_chars.is_some()` (needed to assemble grouped paragraphs).
+            full_text: Option<String>,
+            /// Pre-formatted escaped JSONL line bytes computed inside parallel workers when `group_chars.is_none()`.
+            jsonl_bytes: Option<Vec<u8>>,
+            n_chars: u64,
             lang: &'static str,
             sha_prefix: [u8; 16],
             simhash: u64,
         },
     }
 
-    let process_raw_doc =
-        |raw_doc: &str, cfg: &PipelineConfig, decontam: &DecontamIndex| -> Vec<UnitResult> {
-            let norm = normalize_text(raw_doc, cfg.norm_mode);
-            let cleaned = clean_text(&norm, &cfg.clean);
-            if cleaned.is_empty() {
-                return vec![UnitResult::Dropped("empty")];
-            }
-            let units: Vec<(Option<String>, String)> = if let Some(lc_len) = cfg.split_sentences_lc
-            {
-                split_ja_sentences_with_context(&cleaned, lc_len)
-                    .into_iter()
-                    .map(|(lc, ex)| (Some(lc), ex))
-                    .collect()
-            } else {
-                vec![(None, cleaned)]
-            };
+    let process_raw_doc = |raw_doc: &str,
+                           src_name: &str,
+                           cfg: &PipelineConfig,
+                           decontam: &DecontamIndex|
+     -> Vec<UnitResult> {
+        let norm = normalize_text(raw_doc, cfg.norm_mode);
+        let cleaned = clean_text(&norm, &cfg.clean);
+        if cleaned.is_empty() {
+            return vec![UnitResult::Dropped("empty")];
+        }
+        let units: Vec<(Option<String>, String)> = if let Some(lc_len) = cfg.split_sentences_lc {
+            split_ja_sentences_with_context(&cleaned, lc_len)
+                .into_iter()
+                .map(|(lc, ex)| (Some(lc), ex))
+                .collect()
+        } else {
+            vec![(None, cleaned)]
+        };
 
-            let mut out = Vec::with_capacity(units.len());
-            for (lc_opt, body) in units {
-                let lang = match check_quality(&body, &cfg.quality) {
-                    Ok(l) => l,
-                    Err(reason) => {
-                        out.push(UnitResult::Dropped(reason.as_str()));
-                        continue;
-                    }
-                };
-                let full_text = match &lc_opt {
-                    Some(lc) if !lc.is_empty() => format!("{lc}{body}"),
-                    _ => body.clone(),
-                };
-                if decontam.is_contaminated(&full_text) {
-                    out.push(UnitResult::Dropped("decontam_excluded"));
+        let mut out = Vec::with_capacity(units.len());
+        for (lc_opt, body) in units {
+            let lang = match check_quality(&body, &cfg.quality) {
+                Ok(l) => l,
+                Err(reason) => {
+                    out.push(UnitResult::Dropped(reason.as_str()));
                     continue;
                 }
-                let (sha_prefix, simhash) = compute_fingerprint(&full_text, cfg.enable_near_dedup);
+            };
+            let full_text = match &lc_opt {
+                Some(lc) if !lc.is_empty() => format!("{lc}{body}"),
+                _ => body.clone(),
+            };
+            // Compute canonical string ONCE and share across decontamination & deduplication.
+            let canon = canonical_for_match(&full_text);
+            if decontam.is_contaminated_canonical(&canon) {
+                out.push(UnitResult::Dropped("decontam_excluded"));
+                continue;
+            }
+            let (sha_prefix, simhash) =
+                compute_fingerprint_canonical(&canon, cfg.enable_near_dedup);
+            let n_chars = if full_text.is_ascii() {
+                full_text.len() as u64
+            } else {
+                full_text.chars().count() as u64
+            };
+            let lang_str = lang.as_str();
+            if cfg.group_chars.is_some() {
                 out.push(UnitResult::Ready {
-                    full_text,
-                    body,
-                    lc_opt,
-                    lang: lang.as_str(),
+                    full_text: Some(full_text),
+                    jsonl_bytes: None,
+                    n_chars,
+                    lang: lang_str,
+                    sha_prefix,
+                    simhash,
+                });
+            } else {
+                let ime_pair = lc_opt.as_deref().map(|lc| (lc, body.as_str()));
+                let jsonl_bytes =
+                    format_jsonl_record_bytes(&full_text, lang_str, src_name, ime_pair);
+                out.push(UnitResult::Ready {
+                    full_text: None,
+                    jsonl_bytes: Some(jsonl_bytes),
+                    n_chars,
+                    lang: lang_str,
                     sha_prefix,
                     simhash,
                 });
             }
-            out
-        };
+        }
+        out
+    };
 
     let n_threads = cfg.threads.max(1);
-    const PAR_BATCH_SIZE: usize = 4096;
+    const PAR_BATCH_SIZE: usize = 2048;
+    let key_pat = format!("\"{}\"", cfg.json_field);
 
     'files: for path in &cfg.inputs {
         let src_name = cfg.source_label.clone().unwrap_or_else(|| {
@@ -293,8 +322,8 @@ pub fn run_clean_pipeline(cfg: &PipelineConfig) -> std::io::Result<PipelineRepor
                     }
                     UnitResult::Ready {
                         full_text,
-                        body,
-                        lc_opt,
+                        jsonl_bytes,
+                        n_chars,
                         lang,
                         sha_prefix,
                         simhash,
@@ -320,26 +349,26 @@ pub fn run_clean_pipeline(cfg: &PipelineConfig) -> std::io::Result<PipelineRepor
                             };
 
                         if let Some(target_chars) = cfg.group_chars {
-                            *group_chars_acc += full_text.chars().count();
-                            group_buf.push(full_text);
-                            *group_last_sha = sha_prefix;
-                            *group_last_lang = lang.to_string();
-                            *group_last_src = src_name.to_string();
-                            if *group_chars_acc >= target_chars {
-                                flush_group(
-                                    group_buf,
-                                    group_chars_acc,
-                                    group_last_sha,
-                                    group_last_lang,
-                                    group_last_src,
-                                    f_train,
-                                    f_val,
-                                    report,
-                                )?;
+                            if let Some(ft) = full_text {
+                                *group_chars_acc += n_chars as usize;
+                                group_buf.push(ft);
+                                *group_last_sha = sha_prefix;
+                                *group_last_lang = lang.to_string();
+                                *group_last_src = src_name.to_string();
+                                if *group_chars_acc >= target_chars {
+                                    flush_group(
+                                        group_buf,
+                                        group_chars_acc,
+                                        group_last_sha,
+                                        group_last_lang,
+                                        group_last_src,
+                                        f_train,
+                                        f_val,
+                                        report,
+                                    )?;
+                                }
                             }
-                        } else {
-                            let n_chars = full_text.chars().count() as u64;
-                            let ime_pair = lc_opt.as_deref().map(|lc| (lc, body.as_str()));
+                        } else if let Some(line_bytes) = jsonl_bytes {
                             *report.lang_counts.entry(lang.to_string()).or_insert(0) += 1;
                             if is_val_doc(
                                 &sha_prefix,
@@ -349,11 +378,11 @@ pub fn run_clean_pipeline(cfg: &PipelineConfig) -> std::io::Result<PipelineRepor
                             ) {
                                 report.val_docs += 1;
                                 report.val_chars += n_chars;
-                                write_jsonl_record(f_val, &full_text, lang, src_name, ime_pair)?;
+                                f_val.write_all(&line_bytes)?;
                             } else {
                                 report.train_docs += 1;
                                 report.train_chars += n_chars;
-                                write_jsonl_record(f_train, &full_text, lang, src_name, ime_pair)?;
+                                f_train.write_all(&line_bytes)?;
                             }
                         }
                     }
@@ -361,6 +390,90 @@ pub fn run_clean_pipeline(cfg: &PipelineConfig) -> std::io::Result<PipelineRepor
             }
             Ok(())
         };
+
+        let is_jsonl = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| matches!(e.to_ascii_lowercase().as_str(), "jsonl" | "ndjson"))
+            .unwrap_or(false);
+
+        if is_jsonl && n_threads > 1 {
+            // Fast parallel JSONL path: overlap disk reading on a producer thread while
+            // workers parse JSON, normalize, clean, quality-check, decontam, hash, and
+            // pre-format output JSONL bytes in parallel.
+            let remaining = cfg
+                .max_input_docs
+                .map(|lim| lim.saturating_sub(report.raw_docs));
+            if remaining == Some(0) {
+                break 'files;
+            }
+            let (tx, rx) = std::sync::mpsc::sync_channel::<std::io::Result<Vec<String>>>(3);
+            let reader_path = path.clone();
+            let reader_handle = thread::spawn(move || {
+                let res = stream_raw_jsonl_batches(&reader_path, PAR_BATCH_SIZE, remaining, |b| {
+                    let _ = tx.send(Ok(b));
+                    Ok(())
+                });
+                if let Err(e) = res {
+                    let _ = tx.send(Err(e));
+                }
+            });
+
+            let key_pat_ref = &key_pat;
+            let src_name_ref = &src_name;
+            let dec_ref = &decontam;
+            for batch_res in rx {
+                let batch = batch_res?;
+                let per_t = batch.len().div_ceil(n_threads);
+                let chunks: Vec<(u64, Vec<Vec<UnitResult>>)> = thread::scope(|s| {
+                    let mut handles = Vec::with_capacity(n_threads);
+                    for chunk in batch.chunks(per_t) {
+                        handles.push(s.spawn(move || {
+                            let mut parsed = 0u64;
+                            let mut local = Vec::with_capacity(chunk.len());
+                            for raw_line in chunk {
+                                if let Some(doc) =
+                                    extract_jsonl_doc(raw_line, key_pat_ref, cfg.join_lc_ex)
+                                {
+                                    parsed += 1;
+                                    local.push(process_raw_doc(&doc, src_name_ref, cfg, dec_ref));
+                                }
+                            }
+                            (parsed, local)
+                        }));
+                    }
+                    handles
+                        .into_iter()
+                        .map(|h| h.join().expect("worker thread panicked"))
+                        .collect()
+                });
+                for (parsed, chunk_res) in chunks {
+                    report.raw_docs += parsed;
+                    for units in chunk_res {
+                        emit_units(
+                            units,
+                            &src_name,
+                            &mut dedup,
+                            &mut group_buf,
+                            &mut group_chars_acc,
+                            &mut group_last_sha,
+                            &mut group_last_lang,
+                            &mut group_last_src,
+                            &mut f_train,
+                            &mut f_val,
+                            &mut report,
+                        )?;
+                    }
+                }
+            }
+            let _ = reader_handle.join();
+            if let Some(lim) = cfg.max_input_docs {
+                if report.raw_docs >= lim {
+                    break 'files;
+                }
+            }
+            continue 'files;
+        }
 
         let flush_par_batch = |batch: &mut Vec<String>,
                                src_name: &str,
@@ -385,7 +498,7 @@ pub fn run_clean_pipeline(cfg: &PipelineConfig) -> std::io::Result<PipelineRepor
                     handles.push(s.spawn(move || {
                         let mut local = Vec::with_capacity(chunk.len());
                         for raw in chunk {
-                            local.push(process_raw_doc(raw, cfg, dec_ref));
+                            local.push(process_raw_doc(raw, src_name, cfg, dec_ref));
                         }
                         local
                     }));
@@ -453,7 +566,7 @@ pub fn run_clean_pipeline(cfg: &PipelineConfig) -> std::io::Result<PipelineRepor
                         }
                     }
                 } else {
-                    let units = process_raw_doc(&raw_doc, cfg, &decontam);
+                    let units = process_raw_doc(&raw_doc, &src_name, cfg, &decontam);
                     if let Err(e) = emit_units(
                         units,
                         &src_name,
@@ -591,6 +704,7 @@ pub struct AuditReport {
 }
 
 /// Audit `.txt`/`.jsonl` files against a benchmark decontamination index without modifying them.
+/// Automatically parallelizes JSONL parsing & O(L) rolling Rabin-Karp scanning across CPU cores.
 pub fn run_decontam_audit(
     input_spec: &str,
     json_field: &str,
@@ -605,21 +719,88 @@ pub fn run_decontam_audit(
         idx.load_file(bf)?;
     }
 
+    let n_threads = thread::available_parallelism()
+        .map(|n| n.get().min(16))
+        .unwrap_or(1);
+    let key_pat = format!("\"{json_field}\"");
+
     let mut docs_scanned = 0u64;
     let mut contaminated_docs = 0u64;
     let mut samples = Vec::new();
 
     for p in &files {
-        stream_documents(p, json_field, false, TxtSplitMode::Lines, |doc| {
-            docs_scanned += 1;
-            if idx.is_contaminated(&doc) {
-                contaminated_docs += 1;
-                if samples.len() < max_samples {
-                    let preview: String = doc.chars().take(100).collect();
-                    samples.push(preview);
+        let is_jsonl = p
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| matches!(e.to_ascii_lowercase().as_str(), "jsonl" | "ndjson"))
+            .unwrap_or(false);
+
+        if is_jsonl && n_threads > 1 {
+            let (tx, rx) = std::sync::mpsc::sync_channel::<std::io::Result<Vec<String>>>(3);
+            let reader_path = p.clone();
+            let reader_handle = thread::spawn(move || {
+                let res = stream_raw_jsonl_batches(&reader_path, 2048, None, |b| {
+                    let _ = tx.send(Ok(b));
+                    Ok(())
+                });
+                if let Err(e) = res {
+                    let _ = tx.send(Err(e));
+                }
+            });
+
+            let idx_ref = &idx;
+            let key_pat_ref = &key_pat;
+            for batch_res in rx {
+                let batch = batch_res?;
+                let per_t = batch.len().div_ceil(n_threads);
+                let partials: Vec<(u64, u64, Vec<String>)> = thread::scope(|s| {
+                    let mut handles = Vec::with_capacity(n_threads);
+                    for chunk in batch.chunks(per_t) {
+                        handles.push(s.spawn(move || {
+                            let mut sc = 0u64;
+                            let mut ct = 0u64;
+                            let mut loc_samples = Vec::new();
+                            for raw_line in chunk {
+                                if let Some(doc) = extract_jsonl_doc(raw_line, key_pat_ref, false) {
+                                    sc += 1;
+                                    if idx_ref.is_contaminated(&doc) {
+                                        ct += 1;
+                                        if loc_samples.len() < max_samples {
+                                            loc_samples.push(doc.chars().take(100).collect());
+                                        }
+                                    }
+                                }
+                            }
+                            (sc, ct, loc_samples)
+                        }));
+                    }
+                    handles
+                        .into_iter()
+                        .map(|h| h.join().expect("audit worker panicked"))
+                        .collect()
+                });
+                for (sc, ct, mut loc_samples) in partials {
+                    docs_scanned += sc;
+                    contaminated_docs += ct;
+                    if samples.len() < max_samples {
+                        let need = max_samples - samples.len();
+                        samples.extend(loc_samples.drain(..loc_samples.len().min(need)));
+                    }
                 }
             }
-        })?;
+            let _ = reader_handle.join();
+        } else {
+            stream_documents(p, json_field, false, TxtSplitMode::Lines, |doc| {
+                docs_scanned += 1;
+                if idx.is_contaminated(&doc) {
+                    contaminated_docs += 1;
+                    if samples.len() < max_samples {
+                        let preview: String = doc.chars().take(100).collect();
+                        samples.push(preview);
+                    }
+                }
+            })?;
+        }
     }
 
     Ok(AuditReport {
@@ -774,6 +955,74 @@ mod tests {
         assert_eq!(
             fs::read(out_dir.join("train.jsonl")).unwrap(),
             fs::read(out_dir_4t.join("train.jsonl")).unwrap()
+        );
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn parallel_jsonl_is_bit_exact_with_serial() {
+        let tmp = std::env::temp_dir().join("combu_corpus_test_jsonl_par");
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+
+        let raw_jsonl = tmp.join("raw.jsonl");
+        fs::write(
+            &raw_jsonl,
+            concat!(
+                "{\"text\":\"DeltaStream replaces quadratic attention KV caches with a constant-memory linear recurrence that scales cleanly to very long sequences across edge and server hardware without sacrificing token prediction accuracy.\\nSecond paragraph with \\\"quotes\\\" and unicode 髙橋.\"}\n",
+                "{\"text\":\"DeltaStream replaces quadratic attention KV caches with a constant-memory linear recurrence that scales cleanly to very long sequences across edge and server hardware without sacrificing token prediction accuracy.\\nSecond paragraph with \\\"quotes\\\" and unicode 髙橋.\"}\n",
+                "{\"text\":\"DeltaStream replaces quadratic attention KV caches with a constant-memory linear recurrence that scales cleanly to very long sequences across edge and server hardware without sacrificing token prediction accuracy!\\nSecond paragraph with \\\"quotes\\\" and unicode 髙橋.\"}\n",
+                "{\"text\":\"This secret benchmark evaluation item must be excluded cleanly by the rolling Rabin-Karp decontamination pass before training begins on any shard, and this extra sentence ensures the document exceeds the two-hundred character English minimum length gate.\"}\n",
+                "{\"text\":\"Another independent English technical article covering compiler optimization, zero-dependency Rust tooling, streaming I/O pipelines, cache-resident Bloom filters, and deterministic parallel reduction across multi-core CPUs.\"}\n",
+            ),
+        )
+        .unwrap();
+
+        let bench_txt = tmp.join("bench.txt");
+        fs::write(
+            &bench_txt,
+            "secret benchmark evaluation item must be excluded\n",
+        )
+        .unwrap();
+
+        let out_1t = tmp.join("out_1t");
+        let cfg_1t = PipelineConfig {
+            inputs: vec![raw_jsonl],
+            output_dir: out_1t.clone(),
+            quality: QualityConfig {
+                profile: QualityProfile::GeneralEn,
+                ..QualityConfig::default()
+            },
+            decontam_files: vec![bench_txt],
+            decontam_ngram: 13,
+            val_ratio: 0.2,
+            threads: 1,
+            ..PipelineConfig::default()
+        };
+        let rep_1t = run_clean_pipeline(&cfg_1t).unwrap();
+        assert_eq!(rep_1t.train_docs + rep_1t.val_docs, 2);
+        assert_eq!(rep_1t.drop_reasons.get("exact_dup"), Some(&1));
+        assert_eq!(rep_1t.drop_reasons.get("near_dup"), Some(&1));
+        assert_eq!(rep_1t.drop_reasons.get("decontam_excluded"), Some(&1));
+
+        let out_8t = tmp.join("out_8t");
+        let cfg_8t = PipelineConfig {
+            output_dir: out_8t.clone(),
+            threads: 8,
+            ..cfg_1t
+        };
+        let rep_8t = run_clean_pipeline(&cfg_8t).unwrap();
+        assert_eq!(rep_8t.train_docs, rep_1t.train_docs);
+        assert_eq!(rep_8t.val_docs, rep_1t.val_docs);
+        assert_eq!(rep_8t.drop_reasons, rep_1t.drop_reasons);
+        assert_eq!(
+            fs::read(out_1t.join("train.jsonl")).unwrap(),
+            fs::read(out_8t.join("train.jsonl")).unwrap()
+        );
+        assert_eq!(
+            fs::read(out_1t.join("val.jsonl")).unwrap(),
+            fs::read(out_8t.join("val.jsonl")).unwrap()
         );
 
         let _ = fs::remove_dir_all(&tmp);

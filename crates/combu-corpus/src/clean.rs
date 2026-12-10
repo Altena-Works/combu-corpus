@@ -28,20 +28,25 @@ impl Default for CleanConfig {
     }
 }
 
-const BOILERPLATE_PATTERNS_LOWER: &[&str] = &[
-    "cookie policy",
-    "cookies policy",
-    "accept cookies",
-    "we use cookies",
-    "privacy policy",
-    "all rights reserved",
-    "click here to subscribe",
-    "javascript is disabled",
-    "enable javascript",
-    "sign up for our newsletter",
-    "subscribe to our newsletter",
-    "terms of service",
-    "terms and conditions",
+use std::borrow::Cow;
+
+const BOILERPLATE_EN_ASCII: &[&[u8]] = &[
+    b"cookie policy",
+    b"cookies policy",
+    b"accept cookies",
+    b"we use cookies",
+    b"privacy policy",
+    b"all rights reserved",
+    b"click here to subscribe",
+    b"javascript is disabled",
+    b"enable javascript",
+    b"sign up for our newsletter",
+    b"subscribe to our newsletter",
+    b"terms of service",
+    b"terms and conditions",
+];
+
+const BOILERPLATE_JA: &[&str] = &[
     "プライバシーポリシー",
     "個人情報保護方針",
     "無断転載を禁じます",
@@ -50,7 +55,6 @@ const BOILERPLATE_PATTERNS_LOWER: &[&str] = &[
     "会員登録はこちら",
     "新規会員登録",
     "ログインはこちら",
-    "cookieを使用",
     "クッキーを使用",
 ];
 
@@ -73,34 +77,41 @@ const WIKI_SKIP_PREFIXES: &[&str] = &[
     "関連項目",
 ];
 
-/// Apply structural cleaning passes to normalized text.
+/// Apply structural cleaning passes to normalized text using zero-copy fast paths when clean.
 pub fn clean_text(input: &str, cfg: &CleanConfig) -> String {
-    let mut kept_lines: Vec<String> = Vec::new();
+    let mut out = String::with_capacity(input.len());
 
     for raw_line in input.lines() {
-        let mut line = raw_line.trim().to_string();
-        if line.is_empty() {
+        let base = raw_line.trim();
+        if base.is_empty() {
             continue;
         }
 
-        if cfg.wiki_clean && is_wiki_skip_line(&line) {
+        if cfg.wiki_clean && is_wiki_skip_line(base) {
             continue;
         }
+
+        let mut line: Cow<'_, str> = Cow::Borrowed(base);
 
         if cfg.strip_html {
-            line = decode_html_entities(&strip_html_tags(&line));
+            if line.as_bytes().contains(&b'<') {
+                line = Cow::Owned(strip_html_tags(&line));
+            }
+            if line.as_bytes().contains(&b'&') {
+                line = Cow::Owned(decode_html_entities(&line));
+            }
         }
 
-        if cfg.wiki_clean {
-            line = strip_long_fullwidth_parens(&line, 40);
+        if cfg.wiki_clean && line.contains('（') {
+            line = Cow::Owned(strip_long_fullwidth_parens(&line, 40));
         }
 
-        if cfg.strip_urls {
-            line = strip_urls_inline(&line);
+        if cfg.strip_urls && count_urls(&line) > 0 {
+            line = Cow::Owned(strip_urls_inline(&line));
         }
 
-        if cfg.redact_pii {
-            line = redact_pii_inline(&line);
+        if cfg.redact_pii && (line.as_bytes().contains(&b'@') || line.as_bytes().contains(&b'.')) {
+            line = Cow::Owned(redact_pii_inline(&line));
         }
 
         let trimmed = line.trim();
@@ -112,26 +123,67 @@ pub fn clean_text(input: &str, cfg: &CleanConfig) -> String {
             continue;
         }
 
-        kept_lines.push(trimmed.to_string());
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        out.push_str(trimmed);
     }
 
-    kept_lines.join("\n")
+    out
 }
 
 fn is_wiki_skip_line(line: &str) -> bool {
     WIKI_SKIP_PREFIXES.iter().any(|p| line.starts_with(p))
 }
 
+#[inline]
+fn contains_ascii_ci(haystack: &[u8], needle_lower: &[u8]) -> bool {
+    let n = needle_lower.len();
+    if n == 0 || haystack.len() < n {
+        return false;
+    }
+    let first = needle_lower[0];
+    let first_up = first.to_ascii_uppercase();
+    let end = haystack.len() - n;
+    let mut i = 0usize;
+    while i <= end {
+        let b = haystack[i];
+        if (b == first || b == first_up) && haystack[i..i + n].eq_ignore_ascii_case(needle_lower) {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
 pub fn is_boilerplate_line(line: &str) -> bool {
-    // Only test reasonably short lines as boilerplate so genuine articles discussing
-    // "privacy policy" in a 500-char paragraph aren't dropped.
+    // Fast byte-length pre-check: > 780 UTF-8 bytes is always > 260 chars.
+    if line.len() > 780 {
+        return false;
+    }
+    if line.is_ascii() {
+        if line.len() > 260 {
+            return false;
+        }
+        let b = line.as_bytes();
+        return BOILERPLATE_EN_ASCII
+            .iter()
+            .any(|pat| contains_ascii_ci(b, pat));
+    }
     if line.chars().count() > 260 {
         return false;
     }
-    let lower = line.to_lowercase();
-    BOILERPLATE_PATTERNS_LOWER
+    let b = line.as_bytes();
+    if BOILERPLATE_EN_ASCII
         .iter()
-        .any(|pat| lower.contains(pat))
+        .any(|pat| contains_ascii_ci(b, pat))
+    {
+        return true;
+    }
+    if BOILERPLATE_JA.iter().any(|pat| line.contains(pat)) {
+        return true;
+    }
+    contains_ascii_ci(b, b"cookie") && line.contains("を使用")
 }
 
 /// Strip `<tag ...>` segments when they look like real HTML tags (opening `<[a-zA-Z/!]`).
@@ -236,19 +288,25 @@ pub fn strip_long_fullwidth_parens(s: &str, min_chars: usize) -> String {
     out
 }
 
-/// Count URL occurrences (`http://`, `https://`, `www.`) in `s`.
+/// Count URL occurrences (`http://`, `https://`, `www.`) in `s` with zero allocations.
 pub fn count_urls(s: &str) -> usize {
-    let lower = s.to_ascii_lowercase();
+    let bytes = s.as_bytes();
+    let len = bytes.len();
     let mut count = 0usize;
-    let bytes = lower.as_bytes();
     let mut i = 0usize;
-    while i < bytes.len() {
-        if bytes[i..].starts_with(b"https://")
-            || bytes[i..].starts_with(b"http://")
-            || bytes[i..].starts_with(b"www.")
-        {
+    while i + 4 <= len {
+        let b = bytes[i];
+        let matched = if b == b'h' || b == b'H' {
+            (i + 8 <= len && bytes[i..i + 8].eq_ignore_ascii_case(b"https://"))
+                || (i + 7 <= len && bytes[i..i + 7].eq_ignore_ascii_case(b"http://"))
+        } else if b == b'w' || b == b'W' {
+            bytes[i..i + 4].eq_ignore_ascii_case(b"www.")
+        } else {
+            false
+        };
+        if matched {
             count += 1;
-            while i < bytes.len() && !bytes[i].is_ascii_whitespace() {
+            while i < len && !bytes[i].is_ascii_whitespace() {
                 i += 1;
             }
         } else {

@@ -8,7 +8,45 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::normalize::canonical_for_match;
-use crate::sha256::{hash64, sha256};
+use crate::sha256::{hash64, mix64, sha256, FastBuildHasher};
+
+/// Precomputed SWAR lookup table: maps an 8-bit byte into 8 packed 8-bit lane counters (0 or 1).
+const fn build_byte_swar_lut() -> [u64; 256] {
+    let mut lut = [0u64; 256];
+    let mut v = 0usize;
+    while v < 256 {
+        let mut word = 0u64;
+        let mut b = 0usize;
+        while b < 8 {
+            if ((v >> b) & 1) != 0 {
+                word |= 1u64 << (b * 8);
+            }
+            b += 1;
+        }
+        lut[v] = word;
+        v += 1;
+    }
+    lut
+}
+
+static SWAR_LUT: [u64; 256] = build_byte_swar_lut();
+
+#[inline]
+fn flush_swar_lanes(lanes: &mut [u64; 8], totals: &mut [u32; 64]) {
+    for (chunk, lane) in lanes.iter_mut().enumerate() {
+        let w = *lane;
+        let base = chunk * 8;
+        totals[base] += (w & 0xFF) as u32;
+        totals[base + 1] += ((w >> 8) & 0xFF) as u32;
+        totals[base + 2] += ((w >> 16) & 0xFF) as u32;
+        totals[base + 3] += ((w >> 24) & 0xFF) as u32;
+        totals[base + 4] += ((w >> 32) & 0xFF) as u32;
+        totals[base + 5] += ((w >> 40) & 0xFF) as u32;
+        totals[base + 6] += ((w >> 48) & 0xFF) as u32;
+        totals[base + 7] += ((w >> 56) & 0xFF) as u32;
+        *lane = 0;
+    }
+}
 
 /// Result of querying/inserting a document into [`Deduplicator`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,9 +67,9 @@ pub struct Deduplicator {
     enable_exact: bool,
     enable_near: bool,
     max_hamming: u32,
-    exact_seen: HashSet<[u8; 16]>,
+    exact_seen: HashSet<[u8; 16], FastBuildHasher>,
     fingerprints: Vec<u64>,
-    bands: [HashMap<u16, Vec<u32>>; 4],
+    bands: [HashMap<u16, Vec<u32>, FastBuildHasher>; 4],
 }
 
 impl Deduplicator {
@@ -40,13 +78,13 @@ impl Deduplicator {
             enable_exact,
             enable_near,
             max_hamming: max_hamming.min(3),
-            exact_seen: HashSet::new(),
+            exact_seen: HashSet::with_hasher(FastBuildHasher::default()),
             fingerprints: Vec::new(),
             bands: [
-                HashMap::new(),
-                HashMap::new(),
-                HashMap::new(),
-                HashMap::new(),
+                HashMap::with_hasher(FastBuildHasher::default()),
+                HashMap::with_hasher(FastBuildHasher::default()),
+                HashMap::with_hasher(FastBuildHasher::default()),
+                HashMap::with_hasher(FastBuildHasher::default()),
             ],
         }
     }
@@ -117,56 +155,108 @@ impl Deduplicator {
 /// Compute `(sha256_prefix, simhash64)` for a document in a stateless worker thread.
 pub fn compute_fingerprint(text: &str, compute_simhash: bool) -> ([u8; 16], u64) {
     let canon = canonical_for_match(text);
+    compute_fingerprint_canonical(&canon, compute_simhash)
+}
+
+/// Compute `(sha256_prefix, simhash64)` from an already-canonicalized string (avoids double canonicalization).
+pub fn compute_fingerprint_canonical(canon: &str, compute_simhash: bool) -> ([u8; 16], u64) {
     let digest = sha256(canon.as_bytes());
     let mut prefix = [0u8; 16];
     prefix.copy_from_slice(&digest[..16]);
-    let sh = if compute_simhash {
-        simhash64(&canon)
-    } else {
-        0
-    };
+    let sh = if compute_simhash { simhash64(canon) } else { 0 };
     (prefix, sh)
 }
 
-/// 64-bit character 4-gram SimHash over up to 1,500 alphanumeric/CJK characters (stride 1).
-/// Filtering out punctuation/whitespace makes fingerprints robust against punctuation or spacing edits
-/// while remaining uniformly effective across Japanese (unsegmented), English, and code.
+/// 64-bit character 4-gram SimHash over up to 1,500 alphanumeric/CJK characters (stride 1)
+/// using stack buffers and 8-way SWAR lane accumulation (zero heap allocations, branchless).
 pub fn simhash64(canonical_text: &str) -> u64 {
-    let chars: Vec<char> = canonical_text
-        .chars()
-        .filter(|c| c.is_alphanumeric())
-        .take(1500)
-        .collect();
-    if chars.is_empty() {
-        return 0;
-    }
+    let mut lanes = [0u64; 8];
+    let mut totals = [0u32; 64];
+    let mut total_feats = 0u32;
+    let mut batch = 0u32;
 
-    let mut acc = [0i32; 64];
-    let mut buf = Vec::with_capacity(16);
-
-    if chars.len() < 4 {
-        return hash64(canonical_text.as_bytes());
-    }
-
-    for i in 0..=(chars.len() - 4) {
-        buf.clear();
-        for &c in &chars[i..i + 4] {
-            let mut tmp = [0u8; 4];
-            buf.extend_from_slice(c.encode_utf8(&mut tmp).as_bytes());
+    if canonical_text.is_ascii() {
+        let mut buf = [0u8; 1500];
+        let mut len = 0usize;
+        for &b in canonical_text.as_bytes() {
+            if b.is_ascii_alphanumeric() {
+                buf[len] = b;
+                len += 1;
+                if len == 1500 {
+                    break;
+                }
+            }
         }
-        let h = hash64(&buf);
-        for (bit, slot) in acc.iter_mut().enumerate() {
-            if (h >> bit) & 1 == 1 {
-                *slot += 1;
-            } else {
-                *slot -= 1;
+        if len == 0 {
+            return 0;
+        }
+        if len < 4 {
+            return hash64(canonical_text.as_bytes());
+        }
+        for i in 0..=(len - 4) {
+            let packed = u32::from_le_bytes([buf[i], buf[i + 1], buf[i + 2], buf[i + 3]]);
+            let h = mix64(u64::from(packed) ^ 0x9E37_79B9_7F4A_7C15);
+            lanes[0] += SWAR_LUT[(h & 0xFF) as usize];
+            lanes[1] += SWAR_LUT[((h >> 8) & 0xFF) as usize];
+            lanes[2] += SWAR_LUT[((h >> 16) & 0xFF) as usize];
+            lanes[3] += SWAR_LUT[((h >> 24) & 0xFF) as usize];
+            lanes[4] += SWAR_LUT[((h >> 32) & 0xFF) as usize];
+            lanes[5] += SWAR_LUT[((h >> 40) & 0xFF) as usize];
+            lanes[6] += SWAR_LUT[((h >> 48) & 0xFF) as usize];
+            lanes[7] += SWAR_LUT[(h >> 56) as usize];
+            total_feats += 1;
+            batch += 1;
+            if batch == 250 {
+                flush_swar_lanes(&mut lanes, &mut totals);
+                batch = 0;
+            }
+        }
+    } else {
+        let mut buf = [0u32; 1500];
+        let mut len = 0usize;
+        for c in canonical_text.chars() {
+            if c.is_alphanumeric() {
+                buf[len] = c as u32;
+                len += 1;
+                if len == 1500 {
+                    break;
+                }
+            }
+        }
+        if len == 0 {
+            return 0;
+        }
+        if len < 4 {
+            return hash64(canonical_text.as_bytes());
+        }
+        for i in 0..=(len - 4) {
+            let w0 = u64::from(buf[i]) | (u64::from(buf[i + 1]) << 32);
+            let w1 = u64::from(buf[i + 2]) | (u64::from(buf[i + 3]) << 32);
+            let h = mix64(w0 ^ w1.rotate_left(17) ^ 0x9E37_79B9_7F4A_7C15);
+            lanes[0] += SWAR_LUT[(h & 0xFF) as usize];
+            lanes[1] += SWAR_LUT[((h >> 8) & 0xFF) as usize];
+            lanes[2] += SWAR_LUT[((h >> 16) & 0xFF) as usize];
+            lanes[3] += SWAR_LUT[((h >> 24) & 0xFF) as usize];
+            lanes[4] += SWAR_LUT[((h >> 32) & 0xFF) as usize];
+            lanes[5] += SWAR_LUT[((h >> 40) & 0xFF) as usize];
+            lanes[6] += SWAR_LUT[((h >> 48) & 0xFF) as usize];
+            lanes[7] += SWAR_LUT[(h >> 56) as usize];
+            total_feats += 1;
+            batch += 1;
+            if batch == 250 {
+                flush_swar_lanes(&mut lanes, &mut totals);
+                batch = 0;
             }
         }
     }
 
+    if batch > 0 {
+        flush_swar_lanes(&mut lanes, &mut totals);
+    }
+
     let mut out = 0u64;
-    for (bit, &v) in acc.iter().enumerate() {
-        if v > 0 {
+    for (bit, &ones) in totals.iter().enumerate() {
+        if ones * 2 > total_feats {
             out |= 1u64 << bit;
         }
     }

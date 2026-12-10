@@ -25,10 +25,10 @@ Measured on Windows 11 x64 (Ryzen 9 9950X, 16C/32T) over real FineWeb-Edu EN (10
 
 | Benchmark | `combu-corpus` | `Polars 2.2` | `HF datasets 5.2` | `HF datatrove 0.10` | `datasketch 2.0` |
 |---|---:|---:|---:|---:|---:|
-| **EN FineWeb-Edu** (10k docs, 45.7 MiB) | **85.6 MiB/s** (`89 MiB` RSS, full) | 102.7 MiB/s (`291 MiB` RSS, exact only) | 19.7 MiB/s (`223 MiB` RSS) | 1.9 MiB/s* (`124 MiB` RSS) | — |
-| **JA Wikipedia** (100k docs, 19.9 MiB) | **63.8 MiB/s** (`38 MiB` RSS, +AJIMEE) | 43.6 MiB/s (`189 MiB` RSS, exact only) | 9.4 MiB/s (`161 MiB` RSS) | 8.0 MiB/s* (`kept=2`) | — |
-| **Near-Dedup** (5k + 1k dups) | **77.7 MiB/s** (`952/1000`, `45 MiB`) | — | — | — | 0.57 MiB/s (`910/1000`, `102 MiB`) |
-| **Cold start / Binary** | **5.1 ms** (`480 KiB`, 0 deps) | 357 ms | 1,112 ms | 601 ms | — |
+| **EN FineWeb-Edu** (10k docs, 45.7 MiB) | **249.7 MiB/s** (`75 MiB` RSS, full) | 110.4 MiB/s (`291 MiB` RSS, exact only) | 20.6 MiB/s (`237 MiB` RSS) | 1.9 MiB/s* (`124 MiB` RSS) | — |
+| **JA Wikipedia** (100k docs, 19.9 MiB) | **96.9 MiB/s** (`45 MiB` RSS, +AJIMEE) | 49.0 MiB/s (`192 MiB` RSS, exact only) | 9.9 MiB/s (`161 MiB` RSS) | 8.3 MiB/s* (`kept=2`) | — |
+| **Near-Dedup** (5k + 1k dups) | **206.5 MiB/s** (`949/1000`, `32 MiB`) | — | — | — | 0.58 MiB/s (`910/1000`, `103 MiB`) |
+| **Cold start / Binary** | **4.0 ms** (`588 KiB`, 0 deps) | 314 ms | 951 ms | 539 ms | — |
 
 > \* `datatrove` runs Gopher/C4 filters only (no dedup/decontam) and rejects 99.998% of unsegmented JA without SpaCy/Sudachi. `combu-corpus` runs the full pipeline (normalize + clean + quality + decontam + SHA-256 + SimHash LSH). See [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md).
 

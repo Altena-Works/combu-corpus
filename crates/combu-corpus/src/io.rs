@@ -230,22 +230,187 @@ pub fn write_jsonl_record<W: Write>(
     w.write_all(b"\"}\n")
 }
 
-pub fn write_json_escaped<W: Write>(w: &mut W, s: &str) -> io::Result<()> {
-    for ch in s.chars() {
-        match ch {
-            '"' => w.write_all(b"\\\"")?,
-            '\\' => w.write_all(b"\\\\")?,
-            '\n' => w.write_all(b"\\n")?,
-            '\r' => w.write_all(b"\\r")?,
-            '\t' => w.write_all(b"\\t")?,
-            c if (c as u32) < 0x20 => {
-                write!(w, "\\u{:04x}", c as u32)?;
-            }
-            c => {
-                let mut buf = [0u8; 4];
-                w.write_all(c.encode_utf8(&mut buf).as_bytes())?;
+/// Stream raw lines (without JSON unescaping) so parallel worker threads can parse JSONL concurrently.
+pub fn stream_raw_jsonl_batches<F>(
+    path: &Path,
+    batch_size: usize,
+    max_lines: Option<u64>,
+    mut on_batch: F,
+) -> io::Result<u64>
+where
+    F: FnMut(Vec<String>) -> io::Result<()>,
+{
+    let file = File::open(path)?;
+    let mut reader = BufReader::with_capacity(8 * 1024 * 1024, file);
+    let mut raw_buf = Vec::with_capacity(4096);
+    let mut batch: Vec<String> = Vec::with_capacity(batch_size);
+    let mut count = 0u64;
+
+    loop {
+        if let Some(lim) = max_lines {
+            if count >= lim {
+                break;
             }
         }
+        raw_buf.clear();
+        let n = reader.read_until(b'\n', &mut raw_buf)?;
+        if n == 0 {
+            break;
+        }
+        let line_str = match std::str::from_utf8(&raw_buf) {
+            Ok(s) => s.trim_end_matches(['\r', '\n']).trim(),
+            Err(_) => {
+                let cow = String::from_utf8_lossy(&raw_buf);
+                let trimmed = cow.trim_end_matches(['\r', '\n']).trim();
+                if trimmed.is_empty() {
+                    continue;
+                }
+                batch.push(trimmed.to_string());
+                count += 1;
+                if batch.len() >= batch_size {
+                    on_batch(std::mem::replace(
+                        &mut batch,
+                        Vec::with_capacity(batch_size),
+                    ))?;
+                }
+                continue;
+            }
+        };
+        if line_str.is_empty() {
+            continue;
+        }
+        batch.push(line_str.to_string());
+        count += 1;
+        if batch.len() >= batch_size {
+            on_batch(std::mem::replace(
+                &mut batch,
+                Vec::with_capacity(batch_size),
+            ))?;
+        }
+    }
+
+    if !batch.is_empty() {
+        on_batch(batch)?;
+    }
+    Ok(count)
+}
+
+/// Extract document text from a single raw JSONL line using `key_pat` (`"\"text\""`) or `lc+ex`.
+#[inline]
+pub fn extract_jsonl_doc(line: &str, key_pat: &str, join_lc_ex: bool) -> Option<String> {
+    if join_lc_ex {
+        let lc = extract_json_string_field(line, "\"lc\"").unwrap_or_default();
+        let ex = extract_json_string_field(line, "\"ex\"").unwrap_or_default();
+        let joined = format!("{lc}{ex}");
+        if joined.is_empty() {
+            None
+        } else {
+            Some(joined)
+        }
+    } else {
+        extract_json_string_field(line, key_pat)
+    }
+}
+
+/// Format a complete escaped JSONL record into a `Vec<u8>` (runs inside parallel workers).
+pub fn format_jsonl_record_bytes(
+    text: &str,
+    lang: &str,
+    src: &str,
+    ime_pair: Option<(&str, &str)>,
+) -> Vec<u8> {
+    let mut out = Vec::with_capacity(text.len() + lang.len() + src.len() + 64);
+    out.extend_from_slice(b"{\"text\":\"");
+    push_json_escaped_bytes(&mut out, text);
+    out.extend_from_slice(b"\",\"lang\":\"");
+    push_json_escaped_bytes(&mut out, lang);
+    out.extend_from_slice(b"\",\"src\":\"");
+    push_json_escaped_bytes(&mut out, src);
+    if let Some((lc, ex)) = ime_pair {
+        out.extend_from_slice(b"\",\"lc\":\"");
+        push_json_escaped_bytes(&mut out, lc);
+        out.extend_from_slice(b"\",\"ex\":\"");
+        push_json_escaped_bytes(&mut out, ex);
+    }
+    out.extend_from_slice(b"\"}\n");
+    out
+}
+
+/// Slice-batched JSON string escaper appending directly into a byte buffer.
+#[inline]
+pub fn push_json_escaped_bytes(out: &mut Vec<u8>, s: &str) {
+    let bytes = s.as_bytes();
+    let mut start = 0usize;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let b = bytes[i];
+        let esc: Option<&[u8]> = match b {
+            b'"' => Some(b"\\\""),
+            b'\\' => Some(b"\\\\"),
+            b'\n' => Some(b"\\n"),
+            b'\r' => Some(b"\\r"),
+            b'\t' => Some(b"\\t"),
+            0..=0x1F => None,
+            _ => {
+                i += 1;
+                continue;
+            }
+        };
+        if i > start {
+            out.extend_from_slice(&bytes[start..i]);
+        }
+        if let Some(seq) = esc {
+            out.extend_from_slice(seq);
+        } else {
+            let hex = b"0123456789abcdef";
+            out.extend_from_slice(&[
+                b'\\',
+                b'u',
+                b'0',
+                b'0',
+                hex[(b >> 4) as usize],
+                hex[(b & 0xF) as usize],
+            ]);
+        }
+        i += 1;
+        start = i;
+    }
+    if start < bytes.len() {
+        out.extend_from_slice(&bytes[start..]);
+    }
+}
+
+pub fn write_json_escaped<W: Write>(w: &mut W, s: &str) -> io::Result<()> {
+    let bytes = s.as_bytes();
+    let mut start = 0usize;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let b = bytes[i];
+        let esc: Option<&[u8]> = match b {
+            b'"' => Some(b"\\\""),
+            b'\\' => Some(b"\\\\"),
+            b'\n' => Some(b"\\n"),
+            b'\r' => Some(b"\\r"),
+            b'\t' => Some(b"\\t"),
+            0..=0x1F => None,
+            _ => {
+                i += 1;
+                continue;
+            }
+        };
+        if i > start {
+            w.write_all(&bytes[start..i])?;
+        }
+        if let Some(seq) = esc {
+            w.write_all(seq)?;
+        } else {
+            write!(w, "\\u{:04x}", b)?;
+        }
+        i += 1;
+        start = i;
+    }
+    if start < bytes.len() {
+        w.write_all(&bytes[start..])?;
     }
     Ok(())
 }
@@ -329,13 +494,23 @@ fn parse_json_string_at(s: &str, open_quote: usize) -> Option<(String, usize)> {
         return None;
     }
     let mut pos = open_quote + 1;
+    let mut run_start = pos;
     let mut out = String::new();
     while pos < b.len() {
         let ch_b = b[pos];
         if ch_b == b'"' {
+            if out.is_empty() {
+                return Some((s[run_start..pos].to_string(), pos + 1));
+            }
+            if pos > run_start {
+                out.push_str(&s[run_start..pos]);
+            }
             return Some((out, pos + 1));
         }
         if ch_b == b'\\' && pos + 1 < b.len() {
+            if pos > run_start {
+                out.push_str(&s[run_start..pos]);
+            }
             pos += 1;
             match b[pos] {
                 b'"' => {
@@ -371,46 +546,44 @@ fn parse_json_string_at(s: &str, open_quote: usize) -> Option<(String, usize)> {
                     pos += 1;
                 }
                 b'u' if pos + 4 < b.len() => {
-                    let hex = std::str::from_utf8(&b[pos + 1..pos + 5]).ok()?;
-                    let u1 = u16::from_str_radix(hex, 16).ok()?;
-                    pos += 5;
-                    if (0xD800..=0xDBFF).contains(&u1)
-                        && pos + 5 < b.len()
-                        && b[pos] == b'\\'
-                        && b[pos + 1] == b'u'
-                    {
-                        if let Ok(hex2) = std::str::from_utf8(&b[pos + 2..pos + 6]) {
-                            if let Ok(u2) = u16::from_str_radix(hex2, 16) {
-                                if (0xDC00..=0xDFFF).contains(&u2) {
+                    let hex = &s[pos + 1..pos + 5];
+                    if let Ok(code) = u16::from_str_radix(hex, 16) {
+                        pos += 5;
+                        // Handle UTF-16 surrogate pairs (\uD800..\uDBFF followed by \uDC00..\uDFFF)
+                        if (0xD800..=0xDBFF).contains(&code)
+                            && pos + 6 <= b.len()
+                            && b[pos] == b'\\'
+                            && b[pos + 1] == b'u'
+                        {
+                            if let Ok(low) = u16::from_str_radix(&s[pos + 2..pos + 6], 16) {
+                                if (0xDC00..=0xDFFF).contains(&low) {
                                     let cp = 0x10000
-                                        + (((u1 as u32 - 0xD800) << 10) | (u2 as u32 - 0xDC00));
-                                    if let Some(c) = char::from_u32(cp) {
-                                        out.push(c);
-                                        pos += 6;
-                                        continue;
+                                        + (((code as u32 - 0xD800) << 10) | (low as u32 - 0xDC00));
+                                    if let Some(ch) = char::from_u32(cp) {
+                                        out.push(ch);
                                     }
+                                    pos += 6;
+                                    run_start = pos;
+                                    continue;
                                 }
                             }
                         }
-                    }
-                    if let Some(c) = char::from_u32(u1 as u32) {
-                        out.push(c);
+                        if let Some(ch) = char::from_u32(code as u32) {
+                            out.push(ch);
+                        }
+                    } else {
+                        pos += 1;
                     }
                 }
-                other => {
-                    out.push(other as char);
+                _ => {
+                    out.push(b[pos] as char);
                     pos += 1;
                 }
             }
-        } else {
-            let start = pos;
-            while pos < b.len() && b[pos] != b'"' && b[pos] != b'\\' {
-                pos += 1;
-            }
-            if let Ok(slice) = std::str::from_utf8(&b[start..pos]) {
-                out.push_str(slice);
-            }
+            run_start = pos;
+            continue;
         }
+        pos += 1;
     }
     None
 }
