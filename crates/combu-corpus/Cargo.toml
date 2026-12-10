@@ -1,0 +1,13 @@
+[package]
+name = "combu-corpus"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+description = "Zero-dependency (std-only) Pure-Rust LLM corpus preprocessing pipeline for the Combu / DeltaStream stack: normalization, cleaning, quality gates, SHA-256 + SimHash LSH deduplication, benchmark n-gram decontamination, and deterministic splitting/mixing"
+categories = ["text-processing", "encoding"]
+
+[dependencies]

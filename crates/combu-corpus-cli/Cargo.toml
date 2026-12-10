@@ -1,0 +1,18 @@
+[package]
+name = "combu-corpus-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+description = "CLI for combu-corpus: raw text cleaning, deduplication, benchmark decontamination, curriculum mixing, and inspection before combu-tokenizer"
+categories = ["command-line-utilities", "text-processing"]
+
+[[bin]]
+name = "combu-corpus"
+path = "src/main.rs"
+
+[dependencies]
+combu-corpus = { path = "../combu-corpus", version = "0.1.0" }

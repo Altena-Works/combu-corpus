@@ -1,0 +1,20 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/combu-corpus",
+    "crates/combu-corpus-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+authors = ["4ltena / Combu-IME Contributors"]
+repository = "https://github.com/Altena-Works/combu-corpus"
+readme = "README.md"
+keywords = ["corpus", "dataset", "decontamination", "deduplication", "llm"]
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1

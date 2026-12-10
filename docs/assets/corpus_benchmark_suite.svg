@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="740" viewBox="0 0 1280 740" font-family="Segoe UI, Inter, system-ui, sans-serif">
+<rect width="1280" height="740" fill="#F4F7F9"/>
+<text x="28" y="38" font-size="21" font-weight="800" fill="#13252D">combu-corpus Comparative Benchmark Suite</text>
+<text x="28" y="58" font-size="12.5" fill="#4E646F">Pure-Rust (std-only) vs Polars, Hugging Face datatrove / datasets, datasketch &amp; Python stdlib | Windows 11 (AMD64) (32 logical cores)</text>
+<rect x="28" y="76" width="606" height="336" rx="10" fill="#FFFFFF" stroke="#D9E2E8" stroke-width="1.2"/>
+<text x="48" y="106" font-size="15" font-weight="700" fill="#182D36">Track A1: EN FineWeb-Edu Pipeline Throughput</text>
+<text x="48" y="124" font-size="11.5" fill="#5A6E78">Input: 10,000 docs (45.71 MiB JSONL) | higher MiB/s is faster</text>
+<text x="48" y="156" font-size="11.5" font-weight="700" fill="#1E2F38">combu-corpus (full, 1T)</text>
+<rect x="268" y="144" width="30.8" height="16" rx="4" fill="#4CA8B9"/>
+<text x="306.8" y="156" font-size="11" font-weight="700" fill="#182D36">16.7 MiB/s (22 MiB)</text>
+<text x="48" y="184" font-size="11.5" font-weight="700" fill="#1E2F38">combu-corpus (full, 4T)</text>
+<rect x="268" y="172" width="89.6" height="16" rx="4" fill="#2F8EA1"/>
+<text x="365.6" y="184" font-size="11" font-weight="700" fill="#182D36">48.5 MiB/s (80 MiB)</text>
+<text x="48" y="212" font-size="11.5" font-weight="700" fill="#1E2F38">combu-corpus (full, 16T)</text>
+<rect x="268" y="200" width="159.3" height="16" rx="4" fill="#1E6B7B"/>
+<text x="435.3" y="212" font-size="11" font-weight="700" fill="#182D36">86.3 MiB/s (93 MiB)</text>
+<text x="48" y="240" font-size="11.5" font-weight="700" fill="#1E2F38">combu-corpus (filter+exact, 1T)</text>
+<rect x="268" y="228" width="53.4" height="16" rx="4" fill="#4CA8B9"/>
+<text x="329.4" y="240" font-size="11" font-weight="700" fill="#182D36">28.9 MiB/s (17 MiB)</text>
+<text x="48" y="268" font-size="11.5" font-weight="700" fill="#1E2F38">combu-corpus (filter+exact, 16T)</text>
+<rect x="268" y="256" width="211.0" height="16" rx="4" fill="#1E6B7B"/>
+<text x="487.0" y="268" font-size="11" font-weight="700" fill="#182D36">114.3 MiB/s (84 MiB)</text>
+<text x="48" y="296" font-size="11.5" font-weight="500" fill="#1E2F38">Polars 2.2 (16T Rust DF)</text>
+<rect x="268" y="284" width="183.7" height="16" rx="4" fill="#5B6B7C"/>
+<text x="459.7" y="296" font-size="11" font-weight="500" fill="#182D36">99.5 MiB/s (292 MiB)</text>
+<text x="48" y="324" font-size="11.5" font-weight="500" fill="#1E2F38">Mitsuse Python baseline (1T)</text>
+<rect x="268" y="312" width="3.5" height="16" rx="4" fill="#8E99A4"/>
+<text x="279.5" y="324" font-size="11" font-weight="500" fill="#182D36">1.9 MiB/s (45 MiB)</text>
+<text x="48" y="352" font-size="11.5" font-weight="500" fill="#1E2F38">HF datasets 5.2 (1P)</text>
+<rect x="268" y="340" width="38.8" height="16" rx="4" fill="#C78E45"/>
+<text x="314.8" y="352" font-size="11" font-weight="500" fill="#182D36">21.0 MiB/s (239 MiB)</text>
+<text x="48" y="380" font-size="11.5" font-weight="500" fill="#1E2F38">HF datatrove 0.10 (1W)</text>
+<rect x="268" y="368" width="3.6" height="16" rx="4" fill="#B06D3B"/>
+<text x="279.6" y="380" font-size="11" font-weight="500" fill="#182D36">1.9 MiB/s (125 MiB)</text>
+<rect x="646" y="76" width="606" height="336" rx="10" fill="#FFFFFF" stroke="#D9E2E8" stroke-width="1.2"/>
+<text x="666" y="106" font-size="15" font-weight="700" fill="#182D36">Track A2: JA Wikipedia Pipeline Throughput</text>
+<text x="666" y="124" font-size="11.5" fill="#5A6E78">Input: 100,000 docs (19.86 MiB JSONL) + AJIMEE decontam | higher is faster</text>
+<text x="666" y="156" font-size="11.5" font-weight="700" fill="#1E2F38">combu-corpus (full, 1T)</text>
+<rect x="886" y="144" width="38.9" height="16" rx="4" fill="#4CA8B9"/>
+<text x="932.9" y="156" font-size="11" font-weight="700" fill="#182D36">17.7 MiB/s (29 MiB)</text>
+<text x="666" y="184" font-size="11.5" font-weight="700" fill="#1E2F38">combu-corpus (full, 4T)</text>
+<rect x="886" y="172" width="92.5" height="16" rx="4" fill="#2F8EA1"/>
+<text x="986.5" y="184" font-size="11" font-weight="700" fill="#182D36">42.0 MiB/s (35 MiB)</text>
+<text x="666" y="212" font-size="11.5" font-weight="700" fill="#1E2F38">combu-corpus (full, 16T)</text>
+<rect x="886" y="200" width="139.8" height="16" rx="4" fill="#1E6B7B"/>
+<text x="1033.8" y="212" font-size="11" font-weight="700" fill="#182D36">63.5 MiB/s (38 MiB)</text>
+<text x="666" y="240" font-size="11.5" font-weight="700" fill="#1E2F38">combu-corpus (filter+exact, 1T)</text>
+<rect x="886" y="228" width="73.0" height="16" rx="4" fill="#4CA8B9"/>
+<text x="967.0" y="240" font-size="11" font-weight="700" fill="#182D36">33.2 MiB/s (15 MiB)</text>
+<text x="666" y="268" font-size="11.5" font-weight="700" fill="#1E2F38">combu-corpus (filter+exact, 16T)</text>
+<rect x="886" y="256" width="211.0" height="16" rx="4" fill="#1E6B7B"/>
+<text x="1105.0" y="268" font-size="11" font-weight="700" fill="#182D36">95.9 MiB/s (23 MiB)</text>
+<text x="666" y="296" font-size="11.5" font-weight="500" fill="#1E2F38">Polars 2.2 (16T Rust DF)</text>
+<rect x="886" y="284" width="111.3" height="16" rx="4" fill="#5B6B7C"/>
+<text x="1005.3" y="296" font-size="11" font-weight="500" fill="#182D36">50.6 MiB/s (188 MiB)</text>
+<text x="666" y="324" font-size="11.5" font-weight="500" fill="#1E2F38">Mitsuse Python baseline (1T)</text>
+<rect x="886" y="312" width="3.5" height="16" rx="4" fill="#8E99A4"/>
+<text x="897.5" y="324" font-size="11" font-weight="500" fill="#182D36">1.6 MiB/s (42 MiB)</text>
+<text x="666" y="352" font-size="11.5" font-weight="500" fill="#1E2F38">HF datasets 5.2 (1P)</text>
+<rect x="886" y="340" width="20.4" height="16" rx="4" fill="#C78E45"/>
+<text x="914.4" y="352" font-size="11" font-weight="500" fill="#182D36">9.3 MiB/s (162 MiB)</text>
+<text x="666" y="380" font-size="11.5" font-weight="500" fill="#1E2F38">HF datatrove 0.10 (1W)</text>
+<rect x="886" y="368" width="17.8" height="16" rx="4" fill="#B06D3B"/>
+<text x="911.8" y="380" font-size="11" font-weight="500" fill="#182D36">8.1 MiB/s (101 MiB)</text>
+<rect x="28" y="428" width="606" height="286" rx="10" fill="#FFFFFF" stroke="#D9E2E8" stroke-width="1.2"/>
+<text x="48" y="458" font-size="15" font-weight="700" fill="#182D36">Track B: Near-Duplicate Detection (5k + 1k dups)</text>
+<text x="48" y="476" font-size="11.5" fill="#5A6E78">combu-corpus SimHash 4-band LSH vs datasketch MinHash LSH (128 perm)</text>
+<text x="48" y="508" font-size="11.5" font-weight="700" fill="#1E2F38">combu-corpus SimHash LSH (1T)</text>
+<rect x="268" y="496" width="40.8" height="16" rx="4" fill="#4CA8B9"/>
+<text x="316.8" y="508" font-size="11" font-weight="700" fill="#182D36">13.4 MiB/s (952/1000)</text>
+<text x="48" y="538" font-size="11.5" font-weight="700" fill="#1E2F38">combu-corpus SimHash LSH (16T)</text>
+<rect x="268" y="526" width="211.0" height="16" rx="4" fill="#1E6B7B"/>
+<text x="487.0" y="538" font-size="11" font-weight="700" fill="#182D36">69.6 MiB/s (952/1000)</text>
+<text x="48" y="568" font-size="11.5" font-weight="500" fill="#1E2F38">datasketch 2.0 MinHashLSH (128p, 1T)</text>
+<rect x="268" y="556" width="3.0" height="16" rx="4" fill="#8A5A7E"/>
+<text x="279.0" y="568" font-size="11" font-weight="500" fill="#182D36">0.6 MiB/s (910/1000)</text>
+<rect x="646" y="428" width="606" height="286" rx="10" fill="#FFFFFF" stroke="#D9E2E8" stroke-width="1.2"/>
+<text x="666" y="458" font-size="15" font-weight="700" fill="#182D36">Track C: Benchmark Decontamination Scaling</text>
+<text x="666" y="476" font-size="11.5" fill="#5A6E78">10k FineWeb-Edu docs scanned against 1,000 / 10,000 benchmark items</text>
+<text x="666" y="508" font-size="11.5" font-weight="700" fill="#1E2F38">combu-corpus O(L) hash (1000q)</text>
+<rect x="886" y="496" width="211.0" height="16" rx="4" fill="#4CA8B9"/>
+<text x="1105.0" y="508" font-size="11" font-weight="700" fill="#182D36">50.4 MiB/s (0.91s)</text>
+<text x="666" y="538" font-size="11.5" font-weight="500" fill="#1E2F38">Python O(L) n-gram set (1000q)</text>
+<rect x="886" y="526" width="54.6" height="16" rx="4" fill="#8E99A4"/>
+<text x="948.6" y="538" font-size="11" font-weight="500" fill="#182D36">13.0 MiB/s (3.51s)</text>
+<text x="666" y="568" font-size="11.5" font-weight="500" fill="#1E2F38">Python O(L*|G|) naive scan (1000q)</text>
+<rect x="886" y="556" width="39.0" height="16" rx="4" fill="#8E99A4"/>
+<text x="933.0" y="568" font-size="11" font-weight="500" fill="#182D36">9.3 MiB/s (4.91s)</text>
+<text x="666" y="598" font-size="11.5" font-weight="700" fill="#1E2F38">combu-corpus O(L) hash (10000q)</text>
+<rect x="886" y="586" width="206.8" height="16" rx="4" fill="#4CA8B9"/>
+<text x="1100.8" y="598" font-size="11" font-weight="700" fill="#182D36">49.3 MiB/s (0.93s)</text>
+<text x="666" y="628" font-size="11.5" font-weight="500" fill="#1E2F38">Python O(L) n-gram set (10000q)</text>
+<rect x="886" y="616" width="47.0" height="16" rx="4" fill="#8E99A4"/>
+<text x="941.0" y="628" font-size="11" font-weight="500" fill="#182D36">11.2 MiB/s (4.08s)</text>
+</svg>

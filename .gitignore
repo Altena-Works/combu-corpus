@@ -1,0 +1,19 @@
+/target
+**/*.rs.bk
+*.pdb
+
+# Benchmark virtualenvs & temp artifacts
+benches/.venv/
+benches/tmp/
+
+# Generated corpus artifacts
+/data/
+/out/
+/clean_data/
+*.jsonl
+*.ndjson
+*.bin
+*.u16
+*.u8
+*.u32
+*.u64
