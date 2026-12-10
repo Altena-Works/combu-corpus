@@ -444,7 +444,7 @@ def run_track_a(tmp_dir: Path, shard_info: dict[str, Any], repeats: int) -> dict
         cases: list[tuple[str, str, list[str]]] = [
             (
                 "combu-corpus",
-                "full (norm+clean+qual+decontam+SHA256+SimHash, 16T)",
+                "full (norm+clean+qual+decontam+SHA256+OPH64, 16T)",
                 [
                     str(COMBU_BIN), "clean",
                     "--input", str(in_path),

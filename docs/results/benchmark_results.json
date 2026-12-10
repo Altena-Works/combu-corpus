@@ -19,7 +19,7 @@
     "en": [
       {
         "engine": "combu-corpus",
-        "scope": "full (norm+clean+qual+decontam+SHA256+SimHash, 16T)",
+        "scope": "full (norm+clean+qual+decontam+SHA256+OPH64, 16T)",
         "median_s": 0.2147,
         "mib_per_s": 212.92,
         "docs_per_s": 46576.6,
@@ -57,7 +57,7 @@
     "ja": [
       {
         "engine": "combu-corpus",
-        "scope": "full (norm+clean+qual+decontam+SHA256+SimHash, 16T)",
+        "scope": "full (norm+clean+qual+decontam+SHA256+OPH64, 16T)",
         "median_s": 0.21,
         "mib_per_s": 94.57,
         "docs_per_s": 476190.5,
@@ -96,7 +96,7 @@
   "track_b_near_dedup": [
     {
       "engine": "combu-corpus",
-      "method": "64-bit SimHash 4-band LSH (16T)",
+      "method": "64-bin Densified OPH MinHash 8-band LSH (16T)",
       "median_s": 0.0766,
       "mib_per_s": 152.28,
       "docs_per_s": 78329.0,
