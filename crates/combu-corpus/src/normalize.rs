@@ -1,8 +1,7 @@
-//! Unicode & whitespace normalization tailored for Japanese/English/Code LLM corpora.
+//! Unicode & whitespace normalization for Japanese, English, and source-code text corpora.
 //!
 //! Notably, [`NormMode::Safe`] folds fullwidth ASCII (`Ａ-Ｚ０-９`) and halfwidth katakana
-//! (`ｱ-ﾝ` + `ﾞ`/`ﾟ`) while **preserving CJK variant kanji** (e.g. `﨑`, `髙`, `邊`) so that
-//! `combu-tokenizer`'s `Combu-Glyph` variant-tying basis remains intact.
+//! (`ｱ-ﾝ` + `ﾞ`/`ﾟ`) while **preserving CJK variant/compatibility kanji** (e.g. `﨑`, `髙`, `邊`).
 
 /// Controls how aggressively Unicode characters are normalized.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -12,7 +11,7 @@ pub enum NormMode {
     Raw,
     /// Fullwidth ASCII -> halfwidth, halfwidth katakana -> fullwidth (with voiced marks),
     /// ideographic space -> ASCII space, control/zero-width removal, while preserving
-    /// CJK variant/compatibility kanji for `Combu-Glyph`.
+    /// CJK variant/compatibility kanji.
     Safe,
     /// Like `Safe`, plus common typography/ligature folding (`ﬁ`->`fi`, smart quotes -> ASCII,
     /// dash unification, circled digits).

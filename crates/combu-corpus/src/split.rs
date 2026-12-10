@@ -66,8 +66,7 @@ pub struct MixReport {
 }
 
 /// Mix multiple cleaned `.jsonl` shards with deterministic weighted sampling.
-/// Useful for both WSD curriculum stages (e.g. 40% EN + 20% JA + 25% Code + 15% Math)
-/// and balanced vocabulary-training subsets for `ctok train`.
+/// Useful for constructing balanced multi-domain datasets (e.g. 40% EN + 20% JA + 25% Code + 15% Math).
 pub fn mix_corpora(cfg: &MixConfig) -> io::Result<MixReport> {
     if cfg.sources.is_empty() {
         return Err(io::Error::new(

@@ -2,7 +2,7 @@
 //!
 //! Supports loading evaluation suites from:
 //! - `.txt` (1 item per line)
-//! - `.tsv` (e.g. Combu IME suites `reading\tgold_alts[\tleft_context]`)
+//! - `.tsv` (tab-separated evaluation suites `key\tgold_alts[\tleft_context]`)
 //! - `.jsonl` / `.ndjson` (extracts `text`, `question`, `prompt`, `input`, `expected_output`, `answer`)
 //! - `.json` (AJIMEE-Bench `evaluation_items.json` with `expected_output` & `context_text`)
 
@@ -137,7 +137,7 @@ impl DecontamIndex {
         Ok(())
     }
 
-    /// Parses Combu IME TSV suites: `reading<TAB>gold_pipe_alts[<TAB>left_context]`.
+    /// Parses tab-separated evaluation suites: `key<TAB>gold_pipe_alts[<TAB>left_context]`.
     fn load_tsv_file(&mut self, path: &Path) -> io::Result<()> {
         let reader = BufReader::new(File::open(path)?);
         for line in reader.lines() {

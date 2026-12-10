@@ -1,5 +1,4 @@
-//! `combu-corpus` — Zero-dependency Pure-Rust CLI for raw text -> clean JSONL preprocessing
-//! before `combu-tokenizer` (`ctok train` / `pack_corpus_ctok`) & `taimatsu`.
+//! `combu-corpus` — Zero-dependency Pure-Rust CLI for raw text -> clean JSONL preprocessing.
 
 use std::path::PathBuf;
 use std::process;
@@ -13,11 +12,11 @@ use combu_corpus::{run_clean_pipeline, run_decontam_audit, run_inspect, Pipeline
 
 fn usage() -> ! {
     eprintln!(
-        "combu-corpus — Pure-Rust Raw Text -> Clean JSONL Pipeline (pre-combu-tokenizer)\n\
+        "combu-corpus — Zero-Dependency Pure-Rust Raw Text -> Clean JSONL Pipeline\n\
          \n\
          Subcommands:\n\
            combu-corpus clean --input <file|dir[,...]> --out-dir <dir> [OPTIONS]\n\
-             --profile <auto|general-en|general-ja|combu-ime-ja|code>  (default: auto)\n\
+             --profile <auto|general-en|general-ja|short-ja|code>  (default: auto)\n\
              --norm <raw|safe|compat>            Unicode normalization (default: safe; preserves CJK variants)\n\
              --txt-split <lines|paragraphs|whole> How to split .txt files (default: lines)\n\
              --json-field <key>                  JSONL field to read (default: text)\n\
@@ -32,14 +31,14 @@ fn usage() -> ! {
              --max-rep-ratio <F>                 Override N-gram repetition ceiling\n\
              --require-kanji                     Require at least 1 kanji per document\n\
              --no-exact-dedup                    Disable SHA-256 exact dedup\n\
-             --no-near-dedup                     Disable 64-bit SimHash LSH near-dedup\n\
-             --simhash-hamming <0..3>            Max SimHash Hamming distance (default: 3)\n\
+             --no-near-dedup                     Disable Densified OPH-64 MinHash LSH near-dedup\n\
+             --simhash-hamming <0..4>            Near-dedup strictness (0=exact, 3=default ~0.80 Jaccard)\n\
              --decontam <file[,file2,...]>       Benchmark files (.txt/.tsv/.jsonl/.json) to exclude\n\
              --decontam-ngram <N>                Decontamination char N-gram length (default: 13)\n\
              --val-ratio <F>                     Held-out validation ratio (default: 0.01)\n\
              --max-val-docs <N>                  Cap validation docs (default: 2000; 0 = unlimited)\n\
              --group-chars <N>                   Group short docs into ~N-char paragraphs\n\
-             --split-sentences-lc <N>            Combu IME mode: split sentences with N-char left_context\n\
+             --split-sentences-lc <N>            Split into sentences carrying up to N-char left context\n\
              --source-label <name>               Override `src` metadata tag\n\
              --threads <N>                       Worker threads (default: 1; bit-identical output at any N)\n\
              --max-docs <N>                      Stop after reading N raw docs\n\

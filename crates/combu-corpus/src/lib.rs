@@ -1,14 +1,12 @@
-//! `combu-corpus` — Zero-dependency (std-only) Pure-Rust corpus preprocessing pipeline
-//! sitting directly between raw `.txt`/`.jsonl` sources and `combu-tokenizer` (`ctok train` /
-//! `pack_corpus_ctok`) & `taimatsu`.
+//! `combu-corpus` — Zero-dependency (`std`-only) Pure-Rust corpus preprocessing pipeline.
 //!
 //! Pipeline stages:
-//! 1. Streaming `.txt` / `.jsonl` ingestion (`lines` / `paragraphs` / `whole` + optional IME sentence split)
-//! 2. Unicode normalization (`raw` / `safe` [preserves `Combu-Glyph` CJK variants] / `compat`)
+//! 1. Streaming `.txt` / `.jsonl` ingestion (`lines` / `paragraphs` / `whole` + optional sentence split)
+//! 2. Unicode normalization (`raw` / `safe` [preserves CJK variants] / `compat`)
 //! 3. Structural cleaning (HTML, EN/JA boilerplate, Wikipedia markup, optional URL/PII redaction)
-//! 4. Domain-aware quality gates (`auto` / `general-en` / `general-ja` / `combu-ime-ja` / `code`)
-//! 5. O(L) benchmark n-gram & exact-string decontamination (`.txt` / `.tsv` / `.jsonl` / AJIMEE `.json`)
-//! 6. Exact SHA-256 + 64-bit SimHash 4-band LSH near-duplicate removal (exact Hamming <= 3)
+//! 4. Domain-aware quality gates (`auto` / `general-en` / `general-ja` / `short-ja` / `code`)
+//! 5. O(L) cache-resident Bloom + rolling Rabin-Karp benchmark decontamination (`.txt` / `.tsv` / `.jsonl` / `.json`)
+//! 6. Exact SHA-256 + Densified OPH-64 MinHash 8-band LSH near-duplicate removal
 //! 7. Deterministic post-dedup Train / Val splitting, optional paragraph grouping, and manifest output
 
 pub mod clean;
@@ -60,7 +58,7 @@ pub struct PipelineConfig {
     pub max_input_docs: Option<u64>,
     /// Optional paragraph grouping threshold (chars) for short-sentence LLM pretraining.
     pub group_chars: Option<usize>,
-    /// Optional Combu IME mode: split into Japanese sentences with rolling `left_context`.
+    /// Optional sentence-splitting mode: split into Japanese sentences with rolling `left_context`.
     pub split_sentences_lc: Option<usize>,
     pub source_label: Option<String>,
     /// Worker thread count for parallel normalize/clean/quality/decontam/fingerprint (`1` = serial).
@@ -971,9 +969,9 @@ mod tests {
         fs::write(
             &raw_jsonl,
             concat!(
-                "{\"text\":\"DeltaStream replaces quadratic attention KV caches with a constant-memory linear recurrence that scales cleanly to very long sequences across edge and server hardware without sacrificing token prediction accuracy.\\nSecond paragraph with \\\"quotes\\\" and unicode 髙橋.\"}\n",
-                "{\"text\":\"DeltaStream replaces quadratic attention KV caches with a constant-memory linear recurrence that scales cleanly to very long sequences across edge and server hardware without sacrificing token prediction accuracy.\\nSecond paragraph with \\\"quotes\\\" and unicode 髙橋.\"}\n",
-                "{\"text\":\"DeltaStream replaces quadratic attention KV caches with a constant-memory linear recurrence that scales cleanly to very long sequences across edge and server hardware without sacrificing token prediction accuracy!\\nSecond paragraph with \\\"quotes\\\" and unicode 髙橋.\"}\n",
+                "{\"text\":\"Streaming text preprocessing pipelines normalize whitespace, strip web boilerplate, filter repetitive outputs, and remove exact and near-duplicate records before model training begins on large multilingual corpora.\\nSecond paragraph with \\\"quotes\\\" and unicode 髙橋.\"}\n",
+                "{\"text\":\"Streaming text preprocessing pipelines normalize whitespace, strip web boilerplate, filter repetitive outputs, and remove exact and near-duplicate records before model training begins on large multilingual corpora.\\nSecond paragraph with \\\"quotes\\\" and unicode 髙橋.\"}\n",
+                "{\"text\":\"Streaming text preprocessing pipelines normalize whitespace, strip web boilerplate, filter repetitive outputs, and remove exact and near-duplicate records before model training begins on large multilingual corpora!\\nSecond paragraph with \\\"quotes\\\" and unicode 髙橋.\"}\n",
                 "{\"text\":\"This secret benchmark evaluation item must be excluded cleanly by the rolling Rabin-Karp decontamination pass before training begins on any shard, and this extra sentence ensures the document exceeds the two-hundred character English minimum length gate.\"}\n",
                 "{\"text\":\"Another independent English technical article covering compiler optimization, zero-dependency Rust tooling, streaming I/O pipelines, cache-resident Bloom filters, and deterministic parallel reduction across multi-core CPUs.\"}\n",
             ),

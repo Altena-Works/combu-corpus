@@ -214,7 +214,7 @@ def main() -> None:
     )
 
     parts.append(
-        f'<text x="24" y="{H - 14}" font-family="{MONO}" font-size="9.5" fill="{TICK}">combu-corpus · std-only Rust · Safe/Combu-Glyph Norm + SHA-256 + Densified OPH-64 MinHash LSH + O(L) Rabin-Karp Decontam · FineWeb-Edu · JA Wiki · AJIMEE-Bench v2</text>'
+        f'<text x="24" y="{H - 14}" font-family="{MONO}" font-size="9.5" fill="{TICK}">combu-corpus · std-only Rust · Safe CJK-Variant Norm + SHA-256 + Densified OPH-64 MinHash LSH + O(L) Rabin-Karp Decontam · FineWeb-Edu · JA Wiki · AJIMEE-Bench v2</text>'
     )
     parts.append("</svg>")
 

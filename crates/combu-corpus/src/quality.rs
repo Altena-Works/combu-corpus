@@ -1,4 +1,4 @@
-//! Language detection and domain-aware quality gates for LLM & Combu IME corpora.
+//! Language detection and domain-aware quality gates for text corpora.
 
 use std::collections::HashSet;
 
@@ -25,17 +25,17 @@ impl DocLang {
     }
 }
 
-/// Built-in quality filter profiles matching Combu & DeltaStream conventions.
+/// Built-in quality filter profiles.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum QualityProfile {
     /// Detect JA vs EN vs Code automatically and apply the matching thresholds.
     Auto,
-    /// High-density English / multilingual LLM pretraining (`min=200`, `max=40000`, `rep8<=0.25`).
+    /// High-density English / multilingual prose (`min=200`, `max=40000`, `rep8<=0.25`).
     GeneralEn,
-    /// High-density Japanese LLM pretraining (`min=40`, `max=8000`, `ja>=0.35`, `rep6<=0.25`).
+    /// High-density Japanese prose (`min=40`, `max=8000`, `ja>=0.35`, `rep6<=0.25`).
     GeneralJa,
-    /// Strict Combu IME natural Japanese prose (`min=8`, `max=240`, `ja>=0.68`, `ascii<=0.22`, no URLs).
-    CombuImeJa,
+    /// Strict short Japanese sentences (`min=8`, `max=240`, `ja>=0.68`, `ascii<=0.22`, no URLs).
+    ShortJa,
     /// Source code & math documents (relaxed symbol ratio up to `0.55`).
     Code,
 }
@@ -46,10 +46,10 @@ impl QualityProfile {
             "auto" => Ok(Self::Auto),
             "general-en" | "en" => Ok(Self::GeneralEn),
             "general-ja" | "ja" => Ok(Self::GeneralJa),
-            "combu-ime-ja" | "ime" | "combu" => Ok(Self::CombuImeJa),
+            "short-ja" | "ime-ja" => Ok(Self::ShortJa),
             "code" => Ok(Self::Code),
             other => Err(format!(
-                "unknown quality profile '{other}' (expected: auto, general-en, general-ja, combu-ime-ja, code)"
+                "unknown quality profile '{other}' (expected: auto, general-en, general-ja, short-ja, code)"
             )),
         }
     }
@@ -59,7 +59,7 @@ impl QualityProfile {
             Self::Auto => "auto",
             Self::GeneralEn => "general-en",
             Self::GeneralJa => "general-ja",
-            Self::CombuImeJa => "combu-ime-ja",
+            Self::ShortJa => "short-ja",
             Self::Code => "code",
         }
     }
@@ -366,7 +366,7 @@ pub fn check_quality(text: &str, cfg: &QualityConfig) -> Result<DocLang, RejectR
                 (200, 40_000, 8, 0.25, 0.25, 0.0, false)
             }
             QualityProfile::GeneralJa => (40, 8_000, 6, 0.25, 0.35, 0.35, true),
-            QualityProfile::CombuImeJa => (8, 240, 6, 0.25, 0.30, 0.68, true),
+            QualityProfile::ShortJa => (8, 240, 6, 0.25, 0.30, 0.68, true),
             QualityProfile::Code => (60, 40_000, 8, 0.35, 0.55, 0.0, false),
         };
 
@@ -385,7 +385,7 @@ pub fn check_quality(text: &str, cfg: &QualityConfig) -> Result<DocLang, RejectR
         return Err(RejectReason::LowJaRatio);
     }
 
-    if eff_profile == QualityProfile::CombuImeJa {
+    if eff_profile == QualityProfile::ShortJa {
         let ascii_ratio = stats.ascii_alnum as f32 / stats.total as f32;
         if ascii_ratio > 0.22 {
             return Err(RejectReason::HighAsciiRatio);

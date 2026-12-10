@@ -428,8 +428,8 @@ mod tests {
     #[test]
     fn exact_and_near_dedup_work() {
         let mut dd = Deduplicator::new(true, true, 3);
-        let a = "DeltaStream is a constant-memory sequence modeling architecture designed for high-throughput training and low-latency edge inference without KV-cache growth.";
-        let b = "DeltaStream is a constant-memory sequence modeling architecture designed for high-throughput training and low-latency edge inference without KV-cache growth!";
+        let a = "Streaming corpus preprocessing removes duplicate documents, cleans noisy web markup, and guarantees deterministic output across multi-core CPUs without external runtime dependencies.";
+        let b = "Streaming corpus preprocessing removes duplicate documents, cleans noisy web markup, and guarantees deterministic output across multi-core CPUs without external runtime dependencies!";
         let c = "日本語の自然言語処理では、大規模な事前学習コーパスからノイズや重複を取り除くことがモデル性能を大きく左右する。";
 
         assert!(matches!(

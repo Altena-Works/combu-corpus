@@ -21,7 +21,7 @@ Raw data: [`results/benchmark_results.json`](results/benchmark_results.json) · 
   - **Hugging Face `datasets 5.2.0`** (1P): `load_dataset("json")` → batched `.map()` NFKC + hash → `.filter()` quality + exact dedup → `.to_json()`.
   - **Hugging Face `datatrove 0.10.1`** (1W): `LocalPipelineExecutor` with `JsonlReader` → `GopherQualityFilter` + `GopherRepetitionFilter` + `C4QualityFilter` → `JsonlWriter` using a lightweight regex `WordTokenizer` (best-case speed without SpaCy model overhead; filter-only, no dedup/decontam in this pass).
   - **`datasketch 2.0.0`** (1T): `MinHash(num_perm=128)` + `MinHashLSH(threshold=0.8)`.
-- **`combu-corpus` configuration**: Single representative run per track — default full pipeline (`--threads 16`, Unicode safe normalization + HTML/boilerplate cleaning + quality gate + `AJIMEE-Bench v2` 13-gram rolling Rabin-Karp decontamination + SHA-256 exact dedup + 64-bit SimHash 4-band LSH near-dedup + Train/Val split). Output is byte-identical across thread counts.
+- **`combu-corpus` configuration**: Single representative run per track — default full pipeline (`--threads 16`, Unicode safe normalization + HTML/boilerplate cleaning + quality gate + 13-gram Bloom + rolling Rabin-Karp decontamination + SHA-256 exact dedup + Densified OPH-64 MinHash 8-band LSH near-dedup + Train/Val split). Output is byte-identical across thread counts.
 - **Timing & Memory**: Each engine runs in an isolated subprocess; wall-clock time is the **median of 3 timed runs** after 1 warm-up run. Peak RSS (MiB) is sampled via `psutil` across the process tree. `MiB/s` = input UTF-8 bytes / `2^20` / median seconds.
 
 ---
@@ -106,17 +106,17 @@ Scanning 10,000 FineWeb-Edu documents (**45.71 MiB**) against 100 / 1,000 / 10,0
 
 ---
 
-## 6. Feature & Trade-off Matrix (Honest Boundaries)
+## 7. Feature & Trade-off Matrix (Honest Boundaries)
 
 | Capability | `combu-corpus` | `HF datatrove` | `HF datasets` | `Polars` |
 |---|---|---|---|---|
-| Zero external deps / single static binary | **Yes (480 KiB)** | No | No | No |
-| Native unsegmented Japanese + `Combu-Glyph` variant preservation | **Yes (`--norm safe`)** | Needs SpaCy/Sudachi | Manual | Manual |
-| Single-pass Exact SHA-256 + SimHash LSH (`Hamming <= 3`) | **Yes** | Multi-stage MinHash | Manual | Exact only |
-| Built-in `O(L)` benchmark decontamination (AJIMEE/TSV/JSONL) | **Yes** | No (custom) | No | No |
-| Direct `combu-tokenizer` / `taimatsu` JSONL + manifest schema | **Yes** | Adapter needed | Adapter needed | Adapter needed |
+| Zero external deps / single static binary | **Yes (584 KiB)** | No | No | No |
+| Native unsegmented Japanese + CJK variant preservation | **Yes (`--norm safe`)** | Needs SpaCy/Sudachi | Manual | Manual |
+| Single-pass Exact SHA-256 + Densified OPH-64 MinHash LSH | **Yes (F1 99.9%)** | Multi-stage MinHash | Manual | Exact only |
+| Built-in `O(L)` benchmark decontamination (JSON/JSONL/TSV/TXT) | **Yes** | No (custom) | No | No |
+| Standard UTF-8 JSONL + JSON manifest output | **Yes** | Yes | Yes | Yes |
 | Remote HF Hub / S3 / Parquet ingestion & Slurm multi-node | **No (local `.txt`/`.jsonl`)** | **Yes** | **Yes** | **Yes (Parquet/S3)** |
 | ML classifier scoring (FineWeb-Edu classifier / fastText LID) | **No** | **Yes** | **Yes** | Via Python UDF |
 
-**Where `combu-corpus` shines**: Local, reproducible, Japanese+English+Code raw-text curation directly feeding `combu-tokenizer` and `taimatsu` with single-binary simplicity, low RAM, and 50–114 MiB/s throughput.
+**Where `combu-corpus` shines**: Local, reproducible Japanese+English+Code raw-text curation emitting standard JSONL splits with single-binary simplicity, low RAM, and 95–213 MiB/s throughput.
 **Where existing stacks remain complementary**: Remote Parquet/S3 ingestion, distributed multi-node cluster orchestration (`datatrove`), and neural quality-classifier scoring (`transformers` / `datasets`).

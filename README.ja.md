@@ -13,16 +13,8 @@
   <a href="README.md">English</a> · <strong>日本語</strong>
 </p>
 
-**Combu / DeltaStream / Taimatsu** 向けの、外部クレート依存ゼロ（`std` のみ）Pure-Rust コーパス前処理パイプラインです。
-生の `.txt` / `.jsonl` から [`combu-tokenizer`](https://github.com/Altena-Works/combu-tokenizer)（`ctok train` / `pack_corpus_ctok`）および `taimatsu tokenize` に渡す前段の工程を一貫して担当します。
-
-## 責務の境界
-
-| ステージ | 担当 | 内容 |
-|---|---|---|
-| **上流前処理** | **`combu-corpus`** | 正規化・ノイズ/HTML/ボイラープレート/PII 除去・品質ゲート・SHA-256＋OPH-64 MinHash 重複排除・ベンチマーク n-gram デコンタミ・Train/Val 分離・ドメイン配合 |
-| **語彙学習・パック** | **`combu-tokenizer`** | `ctok train`（語彙・`.glyph` 構築）・`pack_corpus_ctok`（マルチスレッド BPE・`REV_BOS`・漢字 1.8× 重み・`.u16`/`.u8` パッキング） |
-| **事前学習・評価** | **`taimatsu`** | 学習・`taimatsu eval-ppl`・`taimatsu export` |
+外部クレート依存ゼロ（`std` のみ）の Pure-Rust コーパス前処理・重複排除・ベンチマークデコンタミ・配合パイプラインです。
+生の `.txt` / `.jsonl` から標準的な UTF-8 JSONL（`train.jsonl` / `val.jsonl`）およびマニフェスト（`dataset_manifest.json`）を生成します。
 
 ## 既存プロジェクトとの比較ベンチマーク概要
 
@@ -44,19 +36,19 @@ Windows 11 x64（Ryzen 9 9950X, 16C/32T）上で、実コーパス（FineWeb-Edu
 1. **決定論的マルチスレッド並列処理（`--threads N`）**
    - バックグラウンド先行読込＋JSONL パース/エスケープ・正規化・クレンジング・品質ゲート・デコンタミ・指紋計算を全並列化しつつ、`1T` と `16T` で **1 バイト単位まで完全一致** する出力を保証。
 2. **Unicode 正規化（`--norm raw|safe|compat`）**
-   - `safe`（既定）：全角英数→半角、半角カナ（濁点・半濁点結合含む）→全角カナ、制御文字・ゼロ幅文字・BOM を整理しつつ、**`Combu-Glyph` が活かす異体字（`﨑`, `髙` 等）を保持**。
+   - `safe`（既定）：全角英数→半角、半角カナ（濁点・半濁点結合含む）→全角カナ、制御文字・ゼロ幅文字・BOM を整理しつつ、**CJK 異体字・互換漢字（`﨑`, `髙` 等）をそのまま保持**。
 3. **ノイズ・構造クレンジング**
    - 日英ボイラープレート行除去（プライバシーポリシー、Cookie 警告、無断転載禁止等）、HTML タグ・エンティティ復元、Wikipedia 整形（`--wiki-clean`）、URL インライン除去（`--strip-urls`）、メール/IPv4 マスク（`--redact-pii`）。
 4. **ドメイン別品質ゲート（`--profile`）**
-   - `auto` / `general-en` / `general-ja` / `combu-ime-ja` / `code`
+   - `auto` / `general-en` / `general-ja` / `short-ja` / `code`
    - 文字数・日本語比率・記号率（コード/数式シグナル検出時は自動緩和）・連続同一文字・ローリング Rabin-Karp 反復率（8-gram / 6-gram）。
 5. **完全一致 + 近傍重複排除（Exact + Near-Dedup）**
    - 自前 FIPS 180-4 SHA-256 完全一致排除＋**64-bin Densified One-Permutation MinHash（OPH-64）＋ 8-band LSH**（日本語 2-gram / 英語 4-gram 適応シャイングルにより、日英ともに **F1 99.94%**）。
 6. **$O(L)$ Bloom + ローリング Rabin-Karp ベンチマーク・デコンタミネーション**
-   - `.txt` / `.tsv`（Combu IME スイート）/ `.jsonl` / AJIMEE-Bench `evaluation_items.json` を 32 KiB L1/L2 常駐 Bloom フィルタ＋厳密 N-gram ハッシュ集合に格納し、**387–497 MiB/s・再現率 100.0% / 誤検出 0** で高速除外。
-7. **再現性のある Train/Val 分離・カリキュラム配合・監査**
+   - `.txt` / `.tsv` / `.jsonl` / `.json` の評価データを 32 KiB L1/L2 常駐 Bloom フィルタ＋厳密 N-gram ハッシュ集合に格納し、**387–497 MiB/s・再現率 100.0% / 誤検出 0** で高速除外。
+7. **再現性のある Train/Val 分離・配合・監査**
    - 重複排除後の SHA-256 に基づく決定論的 `train.jsonl` / `val.jsonl` 分割と `dataset_manifest.json` 出力。
-   - `combu-corpus mix` による WSD ステージ配合および `ctok train` 向け多言語サブセット作成。
+   - `combu-corpus mix` による決定論的な重み付きマルチドメイン配合。
    - `combu-corpus decontam-check` によるリーク 0% 監査（混入検出時は終了コード `3`）。
 
 ## ビルドと実行
@@ -72,28 +64,28 @@ cargo test
   --out-dir clean_ja \
   --profile general-ja \
   --wiki-clean \
-  --decontam eval/evaluation_items.json \
+  --decontam eval/bench.json \
   --decontam-ngram 13 \
   --threads 16
 
-# 2. Combu IME 向け（文分割 + left_context 48文字 + 8-gram デコンタミ）
+# 2. 短文日本語向け（文分割 + 直前文脈 48文字 + 8-gram デコンタミ）
 ./target/release/combu-corpus clean \
   --input raw_ja.txt \
-  --out-dir clean_ime \
-  --profile combu-ime-ja \
+  --out-dir clean_short_ja \
+  --profile short-ja \
   --require-kanji \
   --split-sentences-lc 48 \
-  --decontam eval/ajimee.tsv,eval/dev500.tsv \
+  --decontam eval/eval_items.tsv \
   --decontam-ngram 8 \
   --threads 16
 
 # 3. リーク監査
 ./target/release/combu-corpus decontam-check \
   --input clean_ja/train.jsonl \
-  --decontam eval/evaluation_items.json \
+  --decontam eval/bench.json \
   --ngram 13
 
-# 4. ドメイン配合（WSD Stage 1 や ctok train 用サブセット）
+# 4. 重み付きドメイン配合
 ./target/release/combu-corpus mix \
   --source en:0.40:clean_en/train.jsonl \
   --source ja:0.20:clean_ja/train.jsonl \

@@ -7,7 +7,7 @@ authors.workspace = true
 repository.workspace = true
 readme.workspace = true
 keywords.workspace = true
-description = "CLI for combu-corpus: raw text cleaning, deduplication, benchmark decontamination, curriculum mixing, and inspection before combu-tokenizer"
+description = "CLI for combu-corpus: raw text cleaning, deduplication, benchmark decontamination, corpus mixing, and inspection"
 categories = ["command-line-utilities", "text-processing"]
 
 [[bin]]

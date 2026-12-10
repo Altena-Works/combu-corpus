@@ -13,9 +13,9 @@
   <strong>English</strong> · <a href="README.ja.md" lang="ja">日本語</a>
 </p>
 
-Zero-dependency (`std`-only) Pure-Rust raw text preprocessing, deduplication, benchmark decontamination, and curriculum mixing pipeline for the **Combu / DeltaStream / Taimatsu** LLM stack.
+Zero-dependency (`std`-only) Pure-Rust raw text preprocessing, deduplication, benchmark decontamination, and weighted corpus mixing pipeline.
 
-Sits directly between raw `.txt` / `.jsonl` corpora and [`combu-tokenizer`](https://github.com/Altena-Works/combu-tokenizer) (`ctok train` / `pack_corpus_ctok`) or `taimatsu tokenize`.
+Reads local `.txt` / `.jsonl` corpora and emits standard UTF-8 JSONL splits (`train.jsonl`, `val.jsonl`) with a JSON manifest (`dataset_manifest.json`).
 
 ```text
 raw .txt / .jsonl
@@ -23,11 +23,8 @@ raw .txt / .jsonl
   ▼  combu-corpus clean   (normalize → clean → quality gate → decontam → SHA-256 + OPH-64 MinHash LSH → train/val split)
 clean train.jsonl / val.jsonl + dataset_manifest.json
   │
-  ▼  combu-corpus mix     (WSD curriculum stage mixing OR balanced JA/EN/Code subset for ctok train)
+  ▼  combu-corpus mix     (weighted multi-domain corpus mixing with deterministic seed)
 mixed.jsonl + mix_manifest.json
-  │
-  ▼  combu-tokenizer      (ctok train → pack_corpus_ctok)  /  taimatsu tokenize
-packed_tokens.u16 + packed_resets.u8 + packed_weights.u8 + meta.json
 ```
 
 ## Benchmark Highlights
@@ -65,12 +62,12 @@ combu-corpus/
 
 - **Zero external dependencies**: Pure Rust `std` only (`584 KiB` binary, offline build).
 - **Deterministic multi-threading (`--threads N`)**: Overlapped background I/O + parallel JSONL parse/escape, normalization, cleaning, quality gating, decontamination, and fingerprinting with **byte-identical output** at any thread count.
-- **Combu-Glyph–safe Unicode normalization (`--norm safe`)**: Folds fullwidth ASCII & halfwidth katakana (with dakuten/handakuten composition), strips control/zero-width/BOM characters, while **preserving CJK variant kanji (`﨑`, `髙`, etc.)** for `Combu-Glyph`.
+- **CJK-variant-safe Unicode normalization (`--norm safe`)**: Folds fullwidth ASCII & halfwidth katakana (with dakuten/handakuten composition), strips control/zero-width/BOM characters, while **preserving CJK variant/compatibility kanji (`﨑`, `髙`, etc.)**.
 - **Structural cleaning**: EN/JA web boilerplate removal, HTML tag/entity cleanup, Wikipedia markup & mega-parenthetical stripping (`--wiki-clean`), optional URL stripping & PII redaction (`--redact-pii`).
-- **Domain-aware quality gates**: Built-in `auto`, `general-en`, `general-ja`, `combu-ime-ja`, and `code` profiles (automatic code/math symbol-ratio relaxation, rolling N-gram repetition ceiling, single-char run filter).
+- **Domain-aware quality gates**: Built-in `auto`, `general-en`, `general-ja`, `short-ja`, and `code` profiles (automatic code/math symbol-ratio relaxation, rolling N-gram repetition ceiling, single-char run filter).
 - **Exact + Near Deduplication**: FIPS 180-4 SHA-256 exact dedup + **64-bin Densified One-Permutation MinHash (OPH-64)** with 8-band LSH (CJK 2-gram / ASCII 4-gram adaptive shingles, **F1 99.94%** on both EN & short JA prose).
-- **`O(L)` Cache-Resident Bloom + Rolling Rabin-Karp Benchmark Decontamination**: Indexes `.txt`, `.tsv` (IME suites), `.jsonl`, and AJIMEE-Bench `.json` evaluation files into a 32 KiB L1/L2-resident Bloom pre-filter + exact rolling N-gram hash sets (**387–497 MiB/s**, **100.0% recall / 0 FP**).
-- **Deterministic Post-Dedup Split & Mixing**: Hash-based `train.jsonl` / `val.jsonl` separation, optional Combu IME sentence splitting with `left_context`, optional paragraph grouping, and weighted curriculum mixing (`combu-corpus mix`).
+- **`O(L)` Cache-Resident Bloom + Rolling Rabin-Karp Benchmark Decontamination**: Indexes `.txt`, `.tsv`, `.jsonl`, and `.json` evaluation files into a 32 KiB L1/L2-resident Bloom pre-filter + exact rolling N-gram hash sets (**387–497 MiB/s**, **100.0% recall / 0 FP**).
+- **Deterministic Post-Dedup Split & Mixing**: Hash-based `train.jsonl` / `val.jsonl` separation, optional sentence splitting with rolling left context, optional paragraph grouping, and weighted multi-source mixing (`combu-corpus mix`).
 
 ## Quick Start
 
@@ -84,7 +81,7 @@ cargo test
   --out-dir clean_ja \
   --profile general-ja \
   --wiki-clean \
-  --decontam eval/evaluation_items.json,eval/ajimee.tsv \
+  --decontam eval/bench.json,eval/eval_items.jsonl \
   --decontam-ngram 13 \
   --val-ratio 0.01 \
   --threads 16
@@ -92,24 +89,18 @@ cargo test
 # 2. Verify 0.00% benchmark leakage on the emitted split (exit code 3 if any hit)
 ./target/release/combu-corpus decontam-check \
   --input clean_ja/train.jsonl \
-  --decontam eval/evaluation_items.json,eval/ajimee.tsv \
+  --decontam eval/bench.json,eval/eval_items.jsonl \
   --ngram 13
 
-# 3. Mix domain shards for WSD curriculum or balanced ctok train vocabulary input
+# 3. Mix domain shards with deterministic weights
 ./target/release/combu-corpus mix \
   --source en:0.40:clean_en/train.jsonl \
   --source ja:0.20:clean_ja/train.jsonl \
   --source code:0.25:clean_code/train.jsonl \
   --source math:0.15:clean_math/train.jsonl \
-  --out stage1_mix.jsonl \
-  --manifest stage1_manifest.json \
+  --out mixed.jsonl \
+  --manifest mix_manifest.json \
   --seed 42
-
-# 4. Hand off directly to combu-tokenizer
-../combu-tokenizer/target/release/pack_corpus_ctok \
-  --input stage1_mix.jsonl \
-  --ctok ../combu-tokenizer/models/ctok_v2_64k/ctok_v2_64k.ctok \
-  --out-dir data_packed --threads 16
 ```
 
 See [README.ja.md](README.ja.md) for Japanese documentation and [docs/BENCHMARKS.md](docs/BENCHMARKS.md) for full benchmark results.

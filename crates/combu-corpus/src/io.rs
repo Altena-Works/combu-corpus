@@ -1,5 +1,5 @@
 //! Zero-dependency file discovery, `.txt`/`.jsonl` reading, JSON escaping/parsing,
-//! sentence splitting (Combu IME), paragraph grouping (LLM pretraining), and manifest writing.
+//! sentence splitting with rolling left context, paragraph grouping, and manifest writing.
 
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, Write};
@@ -44,7 +44,7 @@ pub fn collect_input_files(spec: &str) -> Vec<PathBuf> {
 /// How raw `.txt` files should be segmented into documents before cleaning.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TxtSplitMode {
-    /// Each non-empty line is a document (matches `pack_corpus_ctok` and line-oriented corpora).
+    /// Each non-empty line is a document.
     Lines,
     /// Blank-line-separated paragraphs are merged into single documents.
     Paragraphs,

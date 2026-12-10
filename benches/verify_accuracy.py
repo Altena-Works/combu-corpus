@@ -3,7 +3,7 @@
 
 Verifies 5 dimensions on real corpora (FineWeb-Edu EN, JA Wikipedia, AJIMEE-Bench v2)
 plus controlled ground-truth injection tests:
-  1. Unicode normalization & Combu-Glyph CJK variant preservation (`--norm safe` vs `compat`)
+  1. Unicode normalization & CJK variant preservation (`--norm safe` vs `compat`)
   2. Near-duplicate detection confusion matrix (TP / FP / FN / Precision / Recall / F1)
      across exact, punctuation, 1-word edit, prefix/suffix noise, and hard negatives (EN & JA)
   3. Benchmark decontamination Recall (exact, embedded, NFKC/case-perturbed) & False Positive Rate
@@ -104,7 +104,7 @@ def run_combu(args: list[str], allowed_rcs: tuple[int, ...] = (0,)) -> subproces
 
 
 def test_1_normalization_and_variants(td: Path) -> dict:
-    """Verify Safe mode normalizes ASCII/HW-kana while preserving CJK Combu-Glyph variants."""
+    """Verify Safe mode normalizes ASCII/HW-kana while preserving CJK variant ideographs."""
     variants = ["﨑", "髙", "邊", "齋", "澤", "廣", "櫻", "國", "學", "龍", "鷗", "凜", "堯"]
     sample_safe = (
         "ＡＢＣ１２３　ｶﾀｶﾅ ﾃｽﾄ\u200b\uFEFF：髙橋さんと﨑山さんと渡邊さんと齋藤さんは、"
