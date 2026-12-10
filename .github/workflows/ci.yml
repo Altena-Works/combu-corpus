@@ -4,14 +4,17 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+
+permissions:
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
 
 jobs:
-  rust:
-    name: Rust (${{ matrix.os }})
+  test:
+    name: test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -19,20 +22,36 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
-      - name: Check formatting
-        run: cargo fmt --all -- --check
-      - name: Run Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
-      - name: Run tests
-        run: cargo test --workspace
+      - name: Setup Rust stable
+        shell: bash
+        run: rustup update stable --no-self-update && rustup default stable
+      - name: Run unit tests
+        run: cargo test --workspace --locked
       - name: Build release binary
-        run: cargo build --workspace --release
-      - name: Run accuracy verification (synthetic fallback)
-        run: python3 benches/verify_accuracy.py
-        if: runner.os == 'Linux'
-      - name: Run accuracy verification (synthetic fallback)
-        run: python benches/verify_accuracy.py
-        if: runner.os == 'Windows'
+        run: cargo build --workspace --release --locked
+      - name: Run accuracy & determinism audit (synthetic fallback)
+        shell: bash
+        run: |
+          if command -v python3 >/dev/null 2>&1; then
+            python3 benches/verify_accuracy.py
+          else
+            python benches/verify_accuracy.py
+          fi
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Rust stable (clippy + rustfmt)
+        shell: bash
+        run: rustup update stable --no-self-update && rustup default stable && rustup component add clippy rustfmt
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Workspace crates must not depend on external crates
+        run: |
+          n=$(grep -c '^name = ' Cargo.lock)
+          if [ "$n" -ne 2 ]; then
+            echo "Cargo.lock lists $n packages; expected only the 2 workspace crates:"
+            grep '^name = ' Cargo.lock
+            exit 1
+          fi
