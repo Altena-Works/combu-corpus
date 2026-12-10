@@ -23,16 +23,14 @@ Measured on Windows 11 x64 (Ryzen 9 9950X, 16C/32T) over real FineWeb-Edu EN (10
 
 ![combu-corpus Comparative Benchmark Suite](docs/assets/corpus_benchmark_suite.svg)
 
-| Benchmark | `combu-corpus` (16T) | `combu-corpus` (1T) | `Polars 2.2` (16T) | `HF datasets 5.2` (1P) | `HF datatrove 0.10` (1W) | Python stdlib (1T) |
-|---|---:|---:|---:|---:|---:|---:|
-| **EN FineWeb-Edu** (filter + exact) | **114.3 MiB/s** (`84 MiB` RSS) | 28.9 MiB/s (`17 MiB` RSS) | 99.5 MiB/s (`292 MiB` RSS) | 21.0 MiB/s (`239 MiB` RSS) | 1.93 MiB/s* | — |
-| **EN FineWeb-Edu** (full: +decontam +SimHash) | **86.3 MiB/s** (`93 MiB` RSS) | 16.7 MiB/s (`22 MiB` RSS) | — | — | — | 1.90 MiB/s (`45 MiB` RSS) |
-| **JA Wikipedia** (filter + exact) | **95.9 MiB/s** (`483k doc/s`) | 33.2 MiB/s (`15 MiB` RSS) | 50.6 MiB/s (`188 MiB` RSS) | 9.3 MiB/s (`162 MiB` RSS) | 8.08 MiB/s* | — |
-| **JA Wikipedia** (full: +AJIMEE +SimHash) | **63.6 MiB/s** (`320k doc/s`) | 17.7 MiB/s (`29 MiB` RSS) | — | — | — | 1.59 MiB/s (`42 MiB` RSS) |
-| **Near-Dedup** (5k + 1k dups vs `datasketch`) | **69.6 MiB/s** (`952/1000`) | 13.5 MiB/s (`952/1000`) | — | — | — | `datasketch`: 0.58 MiB/s (`910/1000`) |
-| **Cold start / Binary** | **4.83 ms** (`480 KiB`) | **4.83 ms** (`480 KiB`) | 356 ms | 1,065 ms | 604 ms | 54 ms |
+| Benchmark | `combu-corpus` | `Polars 2.2` | `HF datasets 5.2` | `HF datatrove 0.10` | `datasketch 2.0` |
+|---|---:|---:|---:|---:|---:|
+| **EN FineWeb-Edu** (10k docs, 45.7 MiB) | **85.6 MiB/s** (`89 MiB` RSS, full) | 102.7 MiB/s (`291 MiB` RSS, exact only) | 19.7 MiB/s (`223 MiB` RSS) | 1.9 MiB/s* (`124 MiB` RSS) | — |
+| **JA Wikipedia** (100k docs, 19.9 MiB) | **63.8 MiB/s** (`38 MiB` RSS, +AJIMEE) | 43.6 MiB/s (`189 MiB` RSS, exact only) | 9.4 MiB/s (`161 MiB` RSS) | 8.0 MiB/s* (`kept=2`) | — |
+| **Near-Dedup** (5k + 1k dups) | **77.7 MiB/s** (`952/1000`, `45 MiB`) | — | — | — | 0.57 MiB/s (`910/1000`, `102 MiB`) |
+| **Cold start / Binary** | **5.1 ms** (`480 KiB`, 0 deps) | 357 ms | 1,112 ms | 601 ms | — |
 
-> \* `datatrove` runs Gopher/C4 filters only (no dedup/decontam) and drops 99.998% of unsegmented JA without SpaCy/Sudachi. See [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md) for full details.
+> \* `datatrove` runs Gopher/C4 filters only (no dedup/decontam) and rejects 99.998% of unsegmented JA without SpaCy/Sudachi. `combu-corpus` runs the full pipeline (normalize + clean + quality + decontam + SHA-256 + SimHash LSH). See [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md).
 
 ## Repository Layout
 

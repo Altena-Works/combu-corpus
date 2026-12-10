@@ -9,7 +9,7 @@
 |---|---|---|
 | **上流前処理** | **`combu-corpus`** | 正規化・ノイズ/HTML/ボイラープレート/PII 除去・品質ゲート・SHA-256＋SimHash 重複排除・ベンチマーク n-gram デコンタミ・Train/Val 分離・ドメイン配合 |
 | **語彙学習・パック** | **`combu-tokenizer`** | `ctok train`（語彙・`.glyph` 構築）・`pack_corpus_ctok`（マルチスレッド BPE・`REV_BOS`・漢字 1.8× 重み・`.u16`/`.u8` パッキング） |
-| **事前学習・評価** | **`taimatsu`** | `mitsuse_train`・`taimatsu eval-ppl`・`taimatsu export` |
+| **事前学習・評価** | **`taimatsu`** | 学習・`taimatsu eval-ppl`・`taimatsu export` |
 
 ## 既存プロジェクトとの比較ベンチマーク概要
 
@@ -17,16 +17,14 @@ Windows 11 x64（Ryzen 9 9950X, 16C/32T）上で、実コーパス（FineWeb-Edu
 
 ![combu-corpus Comparative Benchmark Suite](docs/assets/corpus_benchmark_suite.svg)
 
-| ベンチマーク | `combu-corpus` (16T) | `combu-corpus` (1T) | `Polars 2.2` (16T) | `HF datasets 5.2` (1P) | `HF datatrove 0.10` (1W) | Python stdlib (1T) |
-|---|---:|---:|---:|---:|---:|---:|
-| **EN FineWeb-Edu**（フィルタ＋完全重複排除） | **114.3 MiB/s**（RSS 84 MiB） | 28.9 MiB/s（RSS 17 MiB） | 99.5 MiB/s（RSS 292 MiB） | 21.0 MiB/s（RSS 239 MiB） | 1.93 MiB/s* | — |
-| **EN FineWeb-Edu**（フル：+デコンタミ+SimHash） | **86.3 MiB/s**（RSS 93 MiB） | 16.7 MiB/s（RSS 22 MiB） | — | — | — | 1.90 MiB/s（RSS 45 MiB） |
-| **JA Wikipedia**（フィルタ＋完全重複排除） | **95.9 MiB/s**（483k doc/s） | 33.2 MiB/s（RSS 15 MiB） | 50.6 MiB/s（RSS 188 MiB） | 9.3 MiB/s（RSS 162 MiB） | 8.08 MiB/s* | — |
-| **JA Wikipedia**（フル：+AJIMEE+SimHash） | **63.6 MiB/s**（320k doc/s） | 17.7 MiB/s（RSS 29 MiB） | — | — | — | 1.59 MiB/s（RSS 42 MiB） |
-| **近傍重複排除**（5k+1k 重複 vs `datasketch`） | **69.6 MiB/s**（952/1000） | 13.5 MiB/s（952/1000） | — | — | — | `datasketch`: 0.58 MiB/s（910/1000） |
-| **コールドスタート / サイズ** | **4.83 ms**（480 KiB） | **4.83 ms**（480 KiB） | 356 ms | 1,065 ms | 604 ms | 54 ms |
+| ベンチマーク | `combu-corpus` | `Polars 2.2` | `HF datasets 5.2` | `HF datatrove 0.10` | `datasketch 2.0` |
+|---|---:|---:|---:|---:|---:|
+| **EN FineWeb-Edu**（10k 文書, 45.7 MiB） | **85.6 MiB/s**（RSS 89 MiB, フル） | 102.7 MiB/s（RSS 291 MiB, 完全一致のみ） | 19.7 MiB/s（RSS 223 MiB） | 1.9 MiB/s*（RSS 124 MiB） | — |
+| **JA Wikipedia**（100k 文書, 19.9 MiB） | **63.8 MiB/s**（RSS 38 MiB, +AJIMEE） | 43.6 MiB/s（RSS 189 MiB, 完全一致のみ） | 9.4 MiB/s（RSS 161 MiB） | 8.0 MiB/s*（`kept=2`） | — |
+| **近傍重複排除**（5k + 重複 1k） | **77.7 MiB/s**（952/1000, RSS 45 MiB） | — | — | — | 0.57 MiB/s（910/1000, RSS 102 MiB） |
+| **コールドスタート / サイズ** | **5.1 ms**（480 KiB, 依存 0） | 357 ms | 1,112 ms | 601 ms | — |
 
-> \* `datatrove` はフィルタのみ（重複排除・デコンタミなし）。日本語は外部形態素解析器（SpaCy/Sudachi）なしでは分かち書き前提の Gopher フィルタで 99.998% が棄却されます。
+> \* `datatrove` はフィルタのみ（重複排除・デコンタミなし）。日本語は外部形態素解析器（SpaCy/Sudachi）なしでは分かち書き前提の Gopher フィルタで 99.998% が棄却されます。`combu-corpus` は標準フルパイプライン（正規化＋清掃＋品質ゲート＋デコンタミ＋SHA-256＋SimHash LSH）での計測値です。
 
 ## 主な機能
 

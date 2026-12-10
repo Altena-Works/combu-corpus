@@ -18,200 +18,101 @@
   "track_a_e2e": {
     "en": [
       {
-        "engine": "combu-corpus (full, 1T)",
-        "scope": "full (norm+clean+qual+decontam+SHA256+SimHash)",
-        "median_s": 2.736,
-        "mib_per_s": 16.71,
-        "docs_per_s": 3655.0,
-        "peak_rss_mib": 21.5,
+        "engine": "combu-corpus",
+        "scope": "full (norm+clean+qual+decontam+SHA256+SimHash, 16T)",
+        "median_s": 0.5343,
+        "mib_per_s": 85.56,
+        "docs_per_s": 18716.1,
+        "peak_rss_mib": 89.3,
         "kept_docs": 9788
       },
       {
-        "engine": "combu-corpus (full, 4T)",
-        "scope": "full (norm+clean+qual+decontam+SHA256+SimHash)",
-        "median_s": 0.9419,
-        "mib_per_s": 48.53,
-        "docs_per_s": 10616.8,
-        "peak_rss_mib": 79.9,
-        "kept_docs": 9788
-      },
-      {
-        "engine": "combu-corpus (full, 16T)",
-        "scope": "full (norm+clean+qual+decontam+SHA256+SimHash)",
-        "median_s": 0.5296,
-        "mib_per_s": 86.32,
-        "docs_per_s": 18882.2,
-        "peak_rss_mib": 92.8,
-        "kept_docs": 9788
-      },
-      {
-        "engine": "combu-corpus (filter+exact, 1T)",
-        "scope": "filter + exact SHA-256 (apples-to-apples)",
-        "median_s": 1.5794,
-        "mib_per_s": 28.94,
-        "docs_per_s": 6331.5,
-        "peak_rss_mib": 16.7,
-        "kept_docs": 9788
-      },
-      {
-        "engine": "combu-corpus (filter+exact, 16T)",
-        "scope": "filter + exact SHA-256 (apples-to-apples)",
-        "median_s": 0.3998,
-        "mib_per_s": 114.34,
-        "docs_per_s": 25012.5,
-        "peak_rss_mib": 84.2,
-        "kept_docs": 9788
-      },
-      {
-        "engine": "Polars 2.2 (16T Rust DF)",
-        "scope": "length+boilerplate filter + exact unique only",
-        "median_s": 0.4593,
-        "mib_per_s": 99.53,
-        "docs_per_s": 21772.3,
-        "peak_rss_mib": 292.1,
+        "engine": "Polars 2.2",
+        "scope": "length/boilerplate filter + exact unique (16T)",
+        "median_s": 0.4451,
+        "mib_per_s": 102.71,
+        "docs_per_s": 22466.9,
+        "peak_rss_mib": 290.6,
         "kept_docs": 9712
       },
       {
-        "engine": "Mitsuse Python baseline (1T)",
-        "scope": "full (NFKC+qual+decontam+SHA256+SimHash48)",
-        "median_s": 24.002,
-        "mib_per_s": 1.9,
-        "docs_per_s": 416.6,
-        "peak_rss_mib": 44.8,
-        "kept_docs": 9893
-      },
-      {
-        "engine": "HF datasets 5.2 (1P)",
-        "scope": "NFKC + length/lang filter + exact dedup",
-        "median_s": 2.1745,
-        "mib_per_s": 21.02,
-        "docs_per_s": 4598.8,
-        "peak_rss_mib": 239.0,
+        "engine": "HF datasets 5.2",
+        "scope": "NFKC + length/lang filter + exact dedup (1P)",
+        "median_s": 2.3178,
+        "mib_per_s": 19.72,
+        "docs_per_s": 4314.4,
+        "peak_rss_mib": 223.3,
         "kept_docs": 9906
       },
       {
-        "engine": "HF datatrove 0.10 (1W)",
-        "scope": "GopherQual + GopherRep + C4 filter only (no dedup)",
-        "median_s": 23.7393,
-        "mib_per_s": 1.93,
-        "docs_per_s": 421.2,
-        "peak_rss_mib": 125.4,
+        "engine": "HF datatrove 0.10",
+        "scope": "GopherQual + GopherRep + C4 filter only (1W)",
+        "median_s": 23.9307,
+        "mib_per_s": 1.91,
+        "docs_per_s": 417.9,
+        "peak_rss_mib": 124.2,
         "kept_docs": 9919
       }
     ],
     "ja": [
       {
-        "engine": "combu-corpus (full, 1T)",
-        "scope": "full (norm+clean+qual+decontam+SHA256+SimHash)",
-        "median_s": 1.1212,
-        "mib_per_s": 17.71,
-        "docs_per_s": 89190.2,
-        "peak_rss_mib": 29.4,
-        "kept_docs": 70946
-      },
-      {
-        "engine": "combu-corpus (full, 4T)",
-        "scope": "full (norm+clean+qual+decontam+SHA256+SimHash)",
-        "median_s": 0.4723,
-        "mib_per_s": 42.05,
-        "docs_per_s": 211729.8,
-        "peak_rss_mib": 34.9,
-        "kept_docs": 70946
-      },
-      {
-        "engine": "combu-corpus (full, 16T)",
-        "scope": "full (norm+clean+qual+decontam+SHA256+SimHash)",
-        "median_s": 0.3125,
-        "mib_per_s": 63.55,
-        "docs_per_s": 320000.0,
+        "engine": "combu-corpus",
+        "scope": "full (norm+clean+qual+decontam+SHA256+SimHash, 16T)",
+        "median_s": 0.3114,
+        "mib_per_s": 63.78,
+        "docs_per_s": 321130.4,
         "peak_rss_mib": 37.8,
         "kept_docs": 70946
       },
       {
-        "engine": "combu-corpus (filter+exact, 1T)",
-        "scope": "filter + exact SHA-256 (apples-to-apples)",
-        "median_s": 0.598,
-        "mib_per_s": 33.21,
-        "docs_per_s": 167224.1,
-        "peak_rss_mib": 14.8,
-        "kept_docs": 70960
-      },
-      {
-        "engine": "combu-corpus (filter+exact, 16T)",
-        "scope": "filter + exact SHA-256 (apples-to-apples)",
-        "median_s": 0.207,
-        "mib_per_s": 95.94,
-        "docs_per_s": 483091.8,
-        "peak_rss_mib": 22.7,
-        "kept_docs": 70960
-      },
-      {
-        "engine": "Polars 2.2 (16T Rust DF)",
-        "scope": "length+boilerplate filter + exact unique only",
-        "median_s": 0.3926,
-        "mib_per_s": 50.59,
-        "docs_per_s": 254712.2,
-        "peak_rss_mib": 188.2,
+        "engine": "Polars 2.2",
+        "scope": "length/boilerplate filter + exact unique (16T)",
+        "median_s": 0.4551,
+        "mib_per_s": 43.64,
+        "docs_per_s": 219731.9,
+        "peak_rss_mib": 189.0,
         "kept_docs": 71694
       },
       {
-        "engine": "Mitsuse Python baseline (1T)",
-        "scope": "full (NFKC+qual+decontam+SHA256+SimHash48)",
-        "median_s": 12.5278,
-        "mib_per_s": 1.59,
-        "docs_per_s": 7982.2,
-        "peak_rss_mib": 42.0,
-        "kept_docs": 71682
-      },
-      {
-        "engine": "HF datasets 5.2 (1P)",
-        "scope": "NFKC + length/lang filter + exact dedup",
-        "median_s": 2.1451,
-        "mib_per_s": 9.26,
-        "docs_per_s": 46617.9,
-        "peak_rss_mib": 161.5,
+        "engine": "HF datasets 5.2",
+        "scope": "NFKC + length/lang filter + exact dedup (1P)",
+        "median_s": 2.1125,
+        "mib_per_s": 9.4,
+        "docs_per_s": 47337.3,
+        "peak_rss_mib": 161.4,
         "kept_docs": 71687
       },
       {
-        "engine": "HF datatrove 0.10 (1W)",
-        "scope": "GopherQual + GopherRep + C4 filter only (no dedup)",
-        "median_s": 2.4591,
-        "mib_per_s": 8.08,
-        "docs_per_s": 40665.3,
-        "peak_rss_mib": 100.7,
+        "engine": "HF datatrove 0.10",
+        "scope": "GopherQual + GopherRep + C4 filter only (1W)",
+        "median_s": 2.4711,
+        "mib_per_s": 8.04,
+        "docs_per_s": 40467.8,
+        "peak_rss_mib": 100.0,
         "kept_docs": 2
       }
     ]
   },
   "track_b_near_dedup": [
     {
-      "engine": "combu-corpus SimHash LSH (1T)",
-      "median_s": 0.8673,
-      "mib_per_s": 13.45,
-      "docs_per_s": 6918.0,
-      "peak_rss_mib": 16.2,
+      "engine": "combu-corpus",
+      "method": "64-bit SimHash 4-band LSH (16T)",
+      "median_s": 0.1501,
+      "mib_per_s": 77.71,
+      "docs_per_s": 39973.4,
+      "peak_rss_mib": 45.2,
       "exact_caught": 501,
       "near_caught": 451,
       "total_dups_caught": 952,
       "injected_dups": 1000
     },
     {
-      "engine": "combu-corpus SimHash LSH (16T)",
-      "median_s": 0.1675,
-      "mib_per_s": 69.64,
-      "docs_per_s": 35820.9,
-      "peak_rss_mib": 45.0,
-      "exact_caught": 501,
-      "near_caught": 451,
-      "total_dups_caught": 952,
-      "injected_dups": 1000
-    },
-    {
-      "engine": "datasketch 2.0 MinHashLSH (128p, 1T)",
-      "median_s": 19.9917,
-      "mib_per_s": 0.58,
-      "docs_per_s": 300.1,
-      "peak_rss_mib": 102.6,
+      "engine": "datasketch 2.0",
+      "method": "MinHashLSH (128 perm, th=0.8, 1T)",
+      "median_s": 20.289,
+      "mib_per_s": 0.57,
+      "docs_per_s": 295.7,
+      "peak_rss_mib": 102.4,
       "total_dups_caught": 910,
       "injected_dups": 1000
     }
@@ -220,58 +121,72 @@
     {
       "bench_items": 100,
       "engine": "combu-corpus O(L) hash",
-      "median_s": 0.8897,
-      "mib_per_s": 51.38
+      "median_s": 0.8983,
+      "mib_per_s": 50.89
     },
     {
       "bench_items": 100,
       "engine": "Python O(L) n-gram set",
-      "median_s": 3.7299,
-      "mib_per_s": 12.26
+      "median_s": 3.7169,
+      "mib_per_s": 12.3
     },
     {
       "bench_items": 100,
-      "engine": "Python O(L*|G|) naive scan",
-      "median_s": 1.8197,
-      "mib_per_s": 25.12
+      "engine": "Python naive scan",
+      "median_s": 0.9652,
+      "mib_per_s": 47.36
     },
     {
       "bench_items": 1000,
       "engine": "combu-corpus O(L) hash",
-      "median_s": 0.908,
-      "mib_per_s": 50.35
+      "median_s": 0.9251,
+      "mib_per_s": 49.42
     },
     {
       "bench_items": 1000,
       "engine": "Python O(L) n-gram set",
-      "median_s": 3.5056,
-      "mib_per_s": 13.04
+      "median_s": 3.5827,
+      "mib_per_s": 12.76
     },
     {
       "bench_items": 1000,
-      "engine": "Python O(L*|G|) naive scan",
-      "median_s": 4.9119,
-      "mib_per_s": 9.31
+      "engine": "Python naive scan",
+      "median_s": 5.0856,
+      "mib_per_s": 8.99
     },
     {
       "bench_items": 10000,
       "engine": "combu-corpus O(L) hash",
-      "median_s": 0.9266,
-      "mib_per_s": 49.34
+      "median_s": 0.9264,
+      "mib_per_s": 49.35
     },
     {
       "bench_items": 10000,
       "engine": "Python O(L) n-gram set",
-      "median_s": 4.0781,
-      "mib_per_s": 11.21
+      "median_s": 4.1609,
+      "mib_per_s": 10.99
     }
   ],
-  "track_d_cold_start": {
-    "combu_corpus_bin_kb": 479.5,
-    "combu_corpus_cold_ms": 4.83,
-    "python_stdlib_cold_ms": 54.06,
-    "polars_import_ms": 356.28,
-    "datasets_import_ms": 1065.14,
-    "datatrove_import_ms": 604.18
-  }
+  "track_d_cold_start": [
+    {
+      "engine": "combu-corpus",
+      "cold_ms": 5.14,
+      "note": "480 KiB bin"
+    },
+    {
+      "engine": "Polars 2.2",
+      "cold_ms": 356.83,
+      "note": "import polars"
+    },
+    {
+      "engine": "HF datatrove 0.10",
+      "cold_ms": 601.31,
+      "note": "import filters"
+    },
+    {
+      "engine": "HF datasets 5.2",
+      "cold_ms": 1111.6,
+      "note": "import datasets"
+    }
+  ]
 }

@@ -1,21 +1,19 @@
 #!/usr/bin/env python3
 """Fair, reproducible comparative benchmark suite for `combu-corpus`.
 
-Compares `combu-corpus` (Pure-Rust, zero external dependencies) against widely-used
-LLM corpus curation pipelines on identical real corpora (FineWeb-Edu EN & Japanese Wiki):
-  - Track A (End-to-End Pipeline):
-      * combu-corpus (full: norm + clean + quality + decontam + SHA-256 + SimHash LSH) @ 1T / 4T / 16T
-      * combu-corpus (filter + exact dedup only, apples-to-apples) @ 1T / 16T
-      * Mitsuse Python stdlib baseline (build_clean_dataset.py logic, 1T)
-      * Hugging Face `datatrove` (LocalPipelineExecutor: JsonlReader -> Gopher/C4/FineWeb filters -> JsonlWriter)
-      * Hugging Face `datasets` (load_dataset -> map -> filter -> to_json)
-      * Polars (Rust-backed DataFrame: read_ndjson -> filter -> unique -> write_ndjson)
-  - Track B (Near-Duplicate Detection Quality & Speed):
-      * combu-corpus 64-bit SimHash 4-band LSH (Hamming <= 3) vs `datasketch` MinHash LSH (128 perm, th=0.8)
-  - Track C (Benchmark Decontamination Scaling: 100 / 1,000 / 10,000 items):
-      * combu-corpus O(L) hashed N-gram index vs Python hashed N-gram set vs Python naive substring scan
-  - Track D (Cold-Start & Binary Footprint):
-      * Binary size & cold CLI invocation time vs Python/HF library import startup time
+Compares `combu-corpus` (Pure-Rust, zero external dependencies, default full pipeline)
+against public open-source LLM corpus curation projects on identical inputs:
+  - Track A (End-to-End Pipeline — EN FineWeb-Edu & JA Wikipedia):
+      * combu-corpus (full: norm + clean + quality + decontam + SHA-256 + SimHash LSH, 16T)
+      * Polars 2.2 (16T Rust DataFrame: filter + exact dedup)
+      * Hugging Face `datasets` 5.2 (load_dataset -> map -> filter -> exact dedup -> to_json)
+      * Hugging Face `datatrove` 0.10 (GopherQuality + GopherRepetition + C4Quality filters)
+  - Track B (Near-Duplicate Detection):
+      * combu-corpus (64-bit SimHash 4-band LSH, Hamming <= 3) vs `datasketch` 2.0 (MinHashLSH, 128 perm)
+  - Track C (Benchmark Decontamination Scaling: 100 / 1,000 / 10,000 benchmark items):
+      * combu-corpus O(L) rolling Rabin-Karp vs Python O(L) hashed N-gram set vs Python naive scan
+  - Track D (Cold-Start Latency & Binary Footprint):
+      * combu-corpus vs Polars vs HF datatrove vs HF datasets
 """
 
 from __future__ import annotations
@@ -187,119 +185,6 @@ def prepare_shards(tmp_dir: Path, en_docs: int, ja_docs: int) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 # Subprocess worker entrypoints (invoked via `--worker <kind>` for clean RSS & timing)
 # ---------------------------------------------------------------------------
-
-def worker_mitsuse_python(args: argparse.Namespace) -> None:
-    """Exact Mitsuse `build_clean_dataset.py` stdlib baseline."""
-    in_path = Path(args.input)
-    out_dir = Path(args.out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
-    lang = args.lang
-    use_near = not args.no_near
-    use_decontam = bool(args.decontam)
-
-    boilerplate_re = re.compile(
-        r"(cookies?\s+policy|privacy\s+policy|all\s+rights\s+reserved|click\s+here\s+to\s+subscribe|"
-        r"javascript\s+is\s+disabled|sign\s+up\s+for\s+our\s+newsletter|"
-        r"プライバシーポリシー|無断転載を禁じます|お問い合わせはこちら|会員登録はこちら)",
-        re.IGNORECASE,
-    )
-    url_re = re.compile(r"https?://\S+|www\.\S+", re.IGNORECASE)
-
-    bad_grams: set[str] = set()
-    if use_decontam and Path(args.decontam).exists():
-        v2 = json.loads(Path(args.decontam).read_text(encoding="utf-8"))
-        for it in v2:
-            for g in it.get("expected_output", []):
-                gn = unicodedata.normalize("NFKC", g).strip()
-                if len(gn) >= 8:
-                    bad_grams.add(gn[:13])
-
-    def norm_text(t: str) -> str:
-        t = unicodedata.normalize("NFKC", t)
-        t = "".join(ch for ch in t if ch in ("\n", "\t") or ord(ch) >= 32)
-        lines = [l.strip() for l in t.splitlines()]
-        lines = [l for l in lines if l and not boilerplate_re.search(l)]
-        return "\n".join(lines).strip()
-
-    def rep_ratio(t: str, n: int) -> float:
-        if len(t) < n * 3:
-            return 0.0
-        s = t[:2000]
-        grams = [s[i : i + n] for i in range(0, len(s) - n + 1, 2)]
-        return 1.0 - (len(set(grams)) / len(grams)) if grams else 0.0
-
-    def simhash64_py(t: str) -> int:
-        s = t[:1500].lower()
-        feats = [s[i : i + 4] for i in range(0, max(1, len(s) - 3), 3)]
-        v = [0] * 64
-        for f in feats:
-            h = int.from_bytes(hashlib.blake2b(f.encode("utf-8"), digest_size=8).digest(), "little")
-            for b in range(64):
-                v[b] += 1 if (h & (1 << b)) else -1
-        out = 0
-        for b in range(64):
-            if v[b] > 0:
-                out |= 1 << b
-        return out
-
-    seen_sha: set[bytes] = set()
-    seen_sim: set[int] = set()
-    kept = 0
-    tr_path = out_dir / "train.jsonl"
-    va_path = out_dir / "val.jsonl"
-
-    with in_path.open("r", encoding="utf-8", errors="replace") as fin, tr_path.open(
-        "w", encoding="utf-8"
-    ) as tf, va_path.open("w", encoding="utf-8") as vf:
-        for line in fin:
-            try:
-                raw = json.loads(line).get("text", "")
-            except Exception:
-                continue
-            txt = norm_text(raw)
-            n = len(txt)
-            if lang == "en":
-                if n < 200 or n > 40000:
-                    continue
-                urls = len(url_re.findall(txt))
-                if urls > 5 and urls / max(n / 500.0, 1.0) > 1.5:
-                    continue
-                is_cm = any(k in txt for k in ("def ", "class ", "fn ", "import ", "\\frac", "equation", "theorem"))
-                sym = sum(1 for c in txt if not c.isalnum() and not c.isspace())
-                if sym / n > (0.45 if is_cm else 0.25):
-                    continue
-                if rep_ratio(txt, 8) > 0.25:
-                    continue
-            else:
-                if n < 40 or n > 8000:
-                    continue
-                ja_c = sum(1 for c in txt if 0x3040 <= ord(c) <= 0x30FF or 0x4E00 <= ord(c) <= 0x9FFF)
-                if ja_c / n < 0.35:
-                    continue
-                if url_re.search(txt):
-                    continue
-                if rep_ratio(txt, 6) > 0.25:
-                    continue
-                if bad_grams and any(g in txt for g in bad_grams):
-                    continue
-
-            sha = hashlib.sha256(txt.encode("utf-8")).digest()[:12]
-            if sha in seen_sha:
-                continue
-            if use_near:
-                sh = simhash64_py(txt) >> 16
-                if sh in seen_sim:
-                    continue
-                seen_sim.add(sh)
-            seen_sha.add(sha)
-            rec = json.dumps({"text": txt, "lang": lang}, ensure_ascii=False) + "\n"
-            if (sha[0] & 0x7F) == 0:
-                vf.write(rec)
-            else:
-                tf.write(rec)
-            kept += 1
-    print(f"KEPT={kept}")
-
 
 def worker_datatrove(args: argparse.Namespace) -> None:
     """Hugging Face `datatrove` LocalPipelineExecutor benchmark."""
@@ -558,38 +443,12 @@ def run_track_a(tmp_dir: Path, shard_info: dict[str, Any], repeats: int) -> dict
 
         cases: list[tuple[str, str, list[str]]] = [
             (
-                "combu-corpus (full, 1T)",
-                "full (norm+clean+qual+decontam+SHA256+SimHash)",
+                "combu-corpus",
+                "full (norm+clean+qual+decontam+SHA256+SimHash, 16T)",
                 [
                     str(COMBU_BIN), "clean",
                     "--input", str(in_path),
-                    "--out-dir", str(tmp_dir / f"cc_full_1t_{lang}"),
-                    "--profile", prof,
-                    "--decontam", str(bench_p),
-                    "--decontam-ngram", "13",
-                    "--threads", "1",
-                ],
-            ),
-            (
-                "combu-corpus (full, 4T)",
-                "full (norm+clean+qual+decontam+SHA256+SimHash)",
-                [
-                    str(COMBU_BIN), "clean",
-                    "--input", str(in_path),
-                    "--out-dir", str(tmp_dir / f"cc_full_4t_{lang}"),
-                    "--profile", prof,
-                    "--decontam", str(bench_p),
-                    "--decontam-ngram", "13",
-                    "--threads", "4",
-                ],
-            ),
-            (
-                "combu-corpus (full, 16T)",
-                "full (norm+clean+qual+decontam+SHA256+SimHash)",
-                [
-                    str(COMBU_BIN), "clean",
-                    "--input", str(in_path),
-                    "--out-dir", str(tmp_dir / f"cc_full_16t_{lang}"),
+                    "--out-dir", str(tmp_dir / f"cc_full_{lang}"),
                     "--profile", prof,
                     "--decontam", str(bench_p),
                     "--decontam-ngram", "13",
@@ -597,32 +456,8 @@ def run_track_a(tmp_dir: Path, shard_info: dict[str, Any], repeats: int) -> dict
                 ],
             ),
             (
-                "combu-corpus (filter+exact, 1T)",
-                "filter + exact SHA-256 (apples-to-apples)",
-                [
-                    str(COMBU_BIN), "clean",
-                    "--input", str(in_path),
-                    "--out-dir", str(tmp_dir / f"cc_fe_1t_{lang}"),
-                    "--profile", prof,
-                    "--no-near-dedup",
-                    "--threads", "1",
-                ],
-            ),
-            (
-                "combu-corpus (filter+exact, 16T)",
-                "filter + exact SHA-256 (apples-to-apples)",
-                [
-                    str(COMBU_BIN), "clean",
-                    "--input", str(in_path),
-                    "--out-dir", str(tmp_dir / f"cc_fe_16t_{lang}"),
-                    "--profile", prof,
-                    "--no-near-dedup",
-                    "--threads", "16",
-                ],
-            ),
-            (
-                "Polars 2.2 (16T Rust DF)",
-                "length+boilerplate filter + exact unique only",
+                "Polars 2.2",
+                "length/boilerplate filter + exact unique (16T)",
                 [
                     py, script, "--worker", "polars",
                     "--input", str(in_path),
@@ -631,29 +466,18 @@ def run_track_a(tmp_dir: Path, shard_info: dict[str, Any], repeats: int) -> dict
                 ],
             ),
             (
-                "Mitsuse Python baseline (1T)",
-                "full (NFKC+qual+decontam+SHA256+SimHash48)",
-                [
-                    py, script, "--worker", "mitsuse_python",
-                    "--input", str(in_path),
-                    "--out-dir", str(tmp_dir / f"py_mitsuse_{lang}"),
-                    "--lang", lang,
-                    "--decontam", str(bench_p),
-                ],
-            ),
-            (
-                "HF datasets 5.2 (1P)",
-                "NFKC + length/lang filter + exact dedup",
+                "HF datasets 5.2",
+                "NFKC + length/lang filter + exact dedup (1P)",
                 [
                     py, script, "--worker", "hf_datasets",
                     "--input", str(in_path),
-                    "--out-dir", str(tmp_dir / f"hf_ds_1p_{lang}"),
+                    "--out-dir", str(tmp_dir / f"hf_ds_{lang}"),
                     "--lang", lang, "--workers", "1",
                 ],
             ),
             (
-                "HF datatrove 0.10 (1W)",
-                "GopherQual + GopherRep + C4 filter only (no dedup)",
+                "HF datatrove 0.10",
+                "GopherQual + GopherRep + C4 filter only (1W)",
                 [
                     py, script, "--worker", "datatrove",
                     "--input", str(in_path),
@@ -729,41 +553,41 @@ def run_track_b(tmp_dir: Path, shard_info: dict[str, Any], repeats: int) -> list
     script = str(Path(__file__).resolve())
     results = []
 
-    # 1. combu-corpus 1T & 16T (dedup-focused: disable boilerplate/html/quality rejects by generous bounds)
-    for threads in (1, 16):
-        out_dir = tmp_dir / f"nd_cc_{threads}t"
-        cmd = [
-            str(COMBU_BIN), "clean",
-            "--input", str(nd_path),
-            "--out-dir", str(out_dir),
-            "--profile", "general-en",
-            "--min-chars", "10", "--max-chars", "100000",
-            "--max-rep-ratio", "1.0", "--max-symbol-ratio", "1.0",
-            "--no-boilerplate", "--no-html-strip",
-            "--val-ratio", "0.0",
-            "--threads", str(threads),
-        ]
-        res = timed_runs(cmd, repeats=repeats, warmup=1)
-        manifest = json.loads((out_dir / "dataset_manifest.json").read_text(encoding="utf-8"))
-        drops = manifest["drop_reasons"]
-        exact_caught = drops.get("exact_dup", 0)
-        near_caught = drops.get("near_dup", 0)
-        row = {
-            "engine": f"combu-corpus SimHash LSH ({threads}T)",
-            "median_s": res["median_s"],
-            "mib_per_s": round(size_mib / max(res["median_s"], 1e-6), 2),
-            "docs_per_s": round(n_total / max(res["median_s"], 1e-6), 1),
-            "peak_rss_mib": res["peak_rss_mib"],
-            "exact_caught": exact_caught,
-            "near_caught": near_caught,
-            "total_dups_caught": exact_caught + near_caught,
-            "injected_dups": 1000,
-        }
-        results.append(row)
-        print(
-            f"  {row['engine']:<34} {row['median_s']:6.3f}s | {row['mib_per_s']:7.2f} MiB/s | RSS {row['peak_rss_mib']:6.1f} MiB | caught={row['total_dups_caught']}/1000 (exact={exact_caught}, near={near_caught})",
-            flush=True,
-        )
+    # 1. combu-corpus (16T, single clean representative)
+    out_dir = tmp_dir / "nd_cc"
+    cmd = [
+        str(COMBU_BIN), "clean",
+        "--input", str(nd_path),
+        "--out-dir", str(out_dir),
+        "--profile", "general-en",
+        "--min-chars", "10", "--max-chars", "100000",
+        "--max-rep-ratio", "1.0", "--max-symbol-ratio", "1.0",
+        "--no-boilerplate", "--no-html-strip",
+        "--val-ratio", "0.0",
+        "--threads", "16",
+    ]
+    res = timed_runs(cmd, repeats=repeats, warmup=1)
+    manifest = json.loads((out_dir / "dataset_manifest.json").read_text(encoding="utf-8"))
+    drops = manifest["drop_reasons"]
+    exact_caught = drops.get("exact_dup", 0)
+    near_caught = drops.get("near_dup", 0)
+    row = {
+        "engine": "combu-corpus",
+        "method": "64-bit SimHash 4-band LSH (16T)",
+        "median_s": res["median_s"],
+        "mib_per_s": round(size_mib / max(res["median_s"], 1e-6), 2),
+        "docs_per_s": round(n_total / max(res["median_s"], 1e-6), 1),
+        "peak_rss_mib": res["peak_rss_mib"],
+        "exact_caught": exact_caught,
+        "near_caught": near_caught,
+        "total_dups_caught": exact_caught + near_caught,
+        "injected_dups": 1000,
+    }
+    results.append(row)
+    print(
+        f"  {row['engine']:<20} {row['median_s']:6.3f}s | {row['mib_per_s']:7.2f} MiB/s | RSS {row['peak_rss_mib']:6.1f} MiB | caught={row['total_dups_caught']}/1000 (exact={exact_caught}, near={near_caught})",
+        flush=True,
+    )
 
     # 2. datasketch MinHash LSH (128 perm, threshold=0.8)
     ds_out = tmp_dir / "nd_datasketch"
@@ -771,7 +595,8 @@ def run_track_b(tmp_dir: Path, shard_info: dict[str, Any], repeats: int) -> list
     res_ds = timed_runs(cmd_ds, repeats=max(1, repeats - 1), warmup=1)
     ds_stat = json.loads((ds_out / "kept_ids.json").read_text(encoding="utf-8"))
     row_ds = {
-        "engine": "datasketch 2.0 MinHashLSH (128p, 1T)",
+        "engine": "datasketch 2.0",
+        "method": "MinHashLSH (128 perm, th=0.8, 1T)",
         "median_s": res_ds["median_s"],
         "mib_per_s": round(size_mib / max(res_ds["median_s"], 1e-6), 2),
         "docs_per_s": round(n_total / max(res_ds["median_s"], 1e-6), 1),
@@ -781,7 +606,7 @@ def run_track_b(tmp_dir: Path, shard_info: dict[str, Any], repeats: int) -> list
     }
     results.append(row_ds)
     print(
-        f"  {row_ds['engine']:<34} {row_ds['median_s']:6.3f}s | {row_ds['mib_per_s']:7.2f} MiB/s | RSS {row_ds['peak_rss_mib']:6.1f} MiB | caught={row_ds['total_dups_caught']}/1000",
+        f"  {row_ds['engine']:<20} {row_ds['median_s']:6.3f}s | {row_ds['mib_per_s']:7.2f} MiB/s | RSS {row_ds['peak_rss_mib']:6.1f} MiB | caught={row_ds['total_dups_caught']}/1000",
         flush=True,
     )
 
@@ -824,13 +649,13 @@ def run_track_c(tmp_dir: Path, shard_info: dict[str, Any], repeats: int) -> list
             "mib_per_s": round(size_mib / max(res_py_h["median_s"], 1e-6), 2),
         })
 
-        # 3. Python naive substring scan (Mitsuse build_clean_dataset.py style; skip 10k if too slow, run 100 & 1000)
+        # 3. Python naive substring scan (O(L*|G|); skip 10k as linear growth >40s)
         if n_items <= 1000:
             cmd_py_n = [py, script, "--worker", "py_decontam", "--input", str(in_path), "--decontam", str(bf), "--ngram", "13", "--mode", "naive"]
             res_py_n = timed_runs(cmd_py_n, repeats=1, warmup=0)
             results.append({
                 "bench_items": n_items,
-                "engine": "Python O(L*|G|) naive scan",
+                "engine": "Python naive scan",
                 "median_s": res_py_n["median_s"],
                 "mib_per_s": round(size_mib / max(res_py_n["median_s"], 1e-6), 2),
             })
@@ -840,7 +665,7 @@ def run_track_c(tmp_dir: Path, shard_info: dict[str, Any], repeats: int) -> list
     return results
 
 
-def run_track_d() -> dict[str, Any]:
+def run_track_d() -> list[dict[str, Any]]:
     """Track D: Cold-start latency & binary footprint."""
     print("\n=== Track D: Cold-Start Latency & Footprint ===", flush=True)
     py = sys.executable
@@ -853,16 +678,15 @@ def run_track_d() -> dict[str, Any]:
             vals.append((time.perf_counter() - t0) * 1000.0)
         return round(statistics.median(vals), 2)
 
-    out = {
-        "combu_corpus_bin_kb": round(COMBU_BIN.stat().st_size / 1024.0, 1),
-        "combu_corpus_cold_ms": med_ms([str(COMBU_BIN), "--help"]),
-        "python_stdlib_cold_ms": med_ms([py, "-c", "import json, hashlib, unicodedata, re"]),
-        "polars_import_ms": med_ms([py, "-c", "import polars"]),
-        "datasets_import_ms": med_ms([py, "-c", "import datasets"]),
-        "datatrove_import_ms": med_ms([py, "-c", "from datatrove.pipeline.filters import GopherQualityFilter, C4QualityFilter"]),
-    }
-    print(f"  {out}", flush=True)
-    return out
+    rows = [
+        {"engine": "combu-corpus", "cold_ms": med_ms([str(COMBU_BIN), "--help"]), "note": f"{COMBU_BIN.stat().st_size / 1024.0:.0f} KiB bin"},
+        {"engine": "Polars 2.2", "cold_ms": med_ms([py, "-c", "import polars"]), "note": "import polars"},
+        {"engine": "HF datatrove 0.10", "cold_ms": med_ms([py, "-c", "from datatrove.pipeline.filters import GopherQualityFilter, C4QualityFilter"]), "note": "import filters"},
+        {"engine": "HF datasets 5.2", "cold_ms": med_ms([py, "-c", "import datasets"]), "note": "import datasets"},
+    ]
+    for r in rows:
+        print(f"  {r['engine']:<20} {r['cold_ms']:7.2f} ms ({r['note']})", flush=True)
+    return rows
 
 
 def main() -> None:
@@ -875,7 +699,6 @@ def main() -> None:
     ap.add_argument("--decontam", type=str, default="")
     ap.add_argument("--ngram", type=int, default=13)
     ap.add_argument("--mode", type=str, default="hashed")
-    ap.add_argument("--no-near", action="store_true")
     ap.add_argument("--en-docs", type=int, default=10000)
     ap.add_argument("--ja-docs", type=int, default=100000)
     ap.add_argument("--repeats", type=int, default=3)
@@ -883,7 +706,6 @@ def main() -> None:
 
     if args.worker:
         dispatch = {
-            "mitsuse_python": worker_mitsuse_python,
             "datatrove": worker_datatrove,
             "hf_datasets": worker_hf_datasets,
             "polars": worker_polars,

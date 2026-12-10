@@ -1,95 +1,150 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="740" viewBox="0 0 1280 740" font-family="Segoe UI, Inter, system-ui, sans-serif">
-<rect width="1280" height="740" fill="#F4F7F9"/>
-<text x="28" y="38" font-size="21" font-weight="800" fill="#13252D">combu-corpus Comparative Benchmark Suite</text>
-<text x="28" y="58" font-size="12.5" fill="#4E646F">Pure-Rust (std-only) vs Polars, Hugging Face datatrove / datasets, datasketch &amp; Python stdlib | Windows 11 (AMD64) (32 logical cores)</text>
-<rect x="28" y="76" width="606" height="336" rx="10" fill="#FFFFFF" stroke="#D9E2E8" stroke-width="1.2"/>
-<text x="48" y="106" font-size="15" font-weight="700" fill="#182D36">Track A1: EN FineWeb-Edu Pipeline Throughput</text>
-<text x="48" y="124" font-size="11.5" fill="#5A6E78">Input: 10,000 docs (45.71 MiB JSONL) | higher MiB/s is faster</text>
-<text x="48" y="156" font-size="11.5" font-weight="700" fill="#1E2F38">combu-corpus (full, 1T)</text>
-<rect x="268" y="144" width="30.8" height="16" rx="4" fill="#4CA8B9"/>
-<text x="306.8" y="156" font-size="11" font-weight="700" fill="#182D36">16.7 MiB/s (22 MiB)</text>
-<text x="48" y="184" font-size="11.5" font-weight="700" fill="#1E2F38">combu-corpus (full, 4T)</text>
-<rect x="268" y="172" width="89.6" height="16" rx="4" fill="#2F8EA1"/>
-<text x="365.6" y="184" font-size="11" font-weight="700" fill="#182D36">48.5 MiB/s (80 MiB)</text>
-<text x="48" y="212" font-size="11.5" font-weight="700" fill="#1E2F38">combu-corpus (full, 16T)</text>
-<rect x="268" y="200" width="159.3" height="16" rx="4" fill="#1E6B7B"/>
-<text x="435.3" y="212" font-size="11" font-weight="700" fill="#182D36">86.3 MiB/s (93 MiB)</text>
-<text x="48" y="240" font-size="11.5" font-weight="700" fill="#1E2F38">combu-corpus (filter+exact, 1T)</text>
-<rect x="268" y="228" width="53.4" height="16" rx="4" fill="#4CA8B9"/>
-<text x="329.4" y="240" font-size="11" font-weight="700" fill="#182D36">28.9 MiB/s (17 MiB)</text>
-<text x="48" y="268" font-size="11.5" font-weight="700" fill="#1E2F38">combu-corpus (filter+exact, 16T)</text>
-<rect x="268" y="256" width="211.0" height="16" rx="4" fill="#1E6B7B"/>
-<text x="487.0" y="268" font-size="11" font-weight="700" fill="#182D36">114.3 MiB/s (84 MiB)</text>
-<text x="48" y="296" font-size="11.5" font-weight="500" fill="#1E2F38">Polars 2.2 (16T Rust DF)</text>
-<rect x="268" y="284" width="183.7" height="16" rx="4" fill="#5B6B7C"/>
-<text x="459.7" y="296" font-size="11" font-weight="500" fill="#182D36">99.5 MiB/s (292 MiB)</text>
-<text x="48" y="324" font-size="11.5" font-weight="500" fill="#1E2F38">Mitsuse Python baseline (1T)</text>
-<rect x="268" y="312" width="3.5" height="16" rx="4" fill="#8E99A4"/>
-<text x="279.5" y="324" font-size="11" font-weight="500" fill="#182D36">1.9 MiB/s (45 MiB)</text>
-<text x="48" y="352" font-size="11.5" font-weight="500" fill="#1E2F38">HF datasets 5.2 (1P)</text>
-<rect x="268" y="340" width="38.8" height="16" rx="4" fill="#C78E45"/>
-<text x="314.8" y="352" font-size="11" font-weight="500" fill="#182D36">21.0 MiB/s (239 MiB)</text>
-<text x="48" y="380" font-size="11.5" font-weight="500" fill="#1E2F38">HF datatrove 0.10 (1W)</text>
-<rect x="268" y="368" width="3.6" height="16" rx="4" fill="#B06D3B"/>
-<text x="279.6" y="380" font-size="11" font-weight="500" fill="#182D36">1.9 MiB/s (125 MiB)</text>
-<rect x="646" y="76" width="606" height="336" rx="10" fill="#FFFFFF" stroke="#D9E2E8" stroke-width="1.2"/>
-<text x="666" y="106" font-size="15" font-weight="700" fill="#182D36">Track A2: JA Wikipedia Pipeline Throughput</text>
-<text x="666" y="124" font-size="11.5" fill="#5A6E78">Input: 100,000 docs (19.86 MiB JSONL) + AJIMEE decontam | higher is faster</text>
-<text x="666" y="156" font-size="11.5" font-weight="700" fill="#1E2F38">combu-corpus (full, 1T)</text>
-<rect x="886" y="144" width="38.9" height="16" rx="4" fill="#4CA8B9"/>
-<text x="932.9" y="156" font-size="11" font-weight="700" fill="#182D36">17.7 MiB/s (29 MiB)</text>
-<text x="666" y="184" font-size="11.5" font-weight="700" fill="#1E2F38">combu-corpus (full, 4T)</text>
-<rect x="886" y="172" width="92.5" height="16" rx="4" fill="#2F8EA1"/>
-<text x="986.5" y="184" font-size="11" font-weight="700" fill="#182D36">42.0 MiB/s (35 MiB)</text>
-<text x="666" y="212" font-size="11.5" font-weight="700" fill="#1E2F38">combu-corpus (full, 16T)</text>
-<rect x="886" y="200" width="139.8" height="16" rx="4" fill="#1E6B7B"/>
-<text x="1033.8" y="212" font-size="11" font-weight="700" fill="#182D36">63.5 MiB/s (38 MiB)</text>
-<text x="666" y="240" font-size="11.5" font-weight="700" fill="#1E2F38">combu-corpus (filter+exact, 1T)</text>
-<rect x="886" y="228" width="73.0" height="16" rx="4" fill="#4CA8B9"/>
-<text x="967.0" y="240" font-size="11" font-weight="700" fill="#182D36">33.2 MiB/s (15 MiB)</text>
-<text x="666" y="268" font-size="11.5" font-weight="700" fill="#1E2F38">combu-corpus (filter+exact, 16T)</text>
-<rect x="886" y="256" width="211.0" height="16" rx="4" fill="#1E6B7B"/>
-<text x="1105.0" y="268" font-size="11" font-weight="700" fill="#182D36">95.9 MiB/s (23 MiB)</text>
-<text x="666" y="296" font-size="11.5" font-weight="500" fill="#1E2F38">Polars 2.2 (16T Rust DF)</text>
-<rect x="886" y="284" width="111.3" height="16" rx="4" fill="#5B6B7C"/>
-<text x="1005.3" y="296" font-size="11" font-weight="500" fill="#182D36">50.6 MiB/s (188 MiB)</text>
-<text x="666" y="324" font-size="11.5" font-weight="500" fill="#1E2F38">Mitsuse Python baseline (1T)</text>
-<rect x="886" y="312" width="3.5" height="16" rx="4" fill="#8E99A4"/>
-<text x="897.5" y="324" font-size="11" font-weight="500" fill="#182D36">1.6 MiB/s (42 MiB)</text>
-<text x="666" y="352" font-size="11.5" font-weight="500" fill="#1E2F38">HF datasets 5.2 (1P)</text>
-<rect x="886" y="340" width="20.4" height="16" rx="4" fill="#C78E45"/>
-<text x="914.4" y="352" font-size="11" font-weight="500" fill="#182D36">9.3 MiB/s (162 MiB)</text>
-<text x="666" y="380" font-size="11.5" font-weight="500" fill="#1E2F38">HF datatrove 0.10 (1W)</text>
-<rect x="886" y="368" width="17.8" height="16" rx="4" fill="#B06D3B"/>
-<text x="911.8" y="380" font-size="11" font-weight="500" fill="#182D36">8.1 MiB/s (101 MiB)</text>
-<rect x="28" y="428" width="606" height="286" rx="10" fill="#FFFFFF" stroke="#D9E2E8" stroke-width="1.2"/>
-<text x="48" y="458" font-size="15" font-weight="700" fill="#182D36">Track B: Near-Duplicate Detection (5k + 1k dups)</text>
-<text x="48" y="476" font-size="11.5" fill="#5A6E78">combu-corpus SimHash 4-band LSH vs datasketch MinHash LSH (128 perm)</text>
-<text x="48" y="508" font-size="11.5" font-weight="700" fill="#1E2F38">combu-corpus SimHash LSH (1T)</text>
-<rect x="268" y="496" width="40.8" height="16" rx="4" fill="#4CA8B9"/>
-<text x="316.8" y="508" font-size="11" font-weight="700" fill="#182D36">13.4 MiB/s (952/1000)</text>
-<text x="48" y="538" font-size="11.5" font-weight="700" fill="#1E2F38">combu-corpus SimHash LSH (16T)</text>
-<rect x="268" y="526" width="211.0" height="16" rx="4" fill="#1E6B7B"/>
-<text x="487.0" y="538" font-size="11" font-weight="700" fill="#182D36">69.6 MiB/s (952/1000)</text>
-<text x="48" y="568" font-size="11.5" font-weight="500" fill="#1E2F38">datasketch 2.0 MinHashLSH (128p, 1T)</text>
-<rect x="268" y="556" width="3.0" height="16" rx="4" fill="#8A5A7E"/>
-<text x="279.0" y="568" font-size="11" font-weight="500" fill="#182D36">0.6 MiB/s (910/1000)</text>
-<rect x="646" y="428" width="606" height="286" rx="10" fill="#FFFFFF" stroke="#D9E2E8" stroke-width="1.2"/>
-<text x="666" y="458" font-size="15" font-weight="700" fill="#182D36">Track C: Benchmark Decontamination Scaling</text>
-<text x="666" y="476" font-size="11.5" fill="#5A6E78">10k FineWeb-Edu docs scanned against 1,000 / 10,000 benchmark items</text>
-<text x="666" y="508" font-size="11.5" font-weight="700" fill="#1E2F38">combu-corpus O(L) hash (1000q)</text>
-<rect x="886" y="496" width="211.0" height="16" rx="4" fill="#4CA8B9"/>
-<text x="1105.0" y="508" font-size="11" font-weight="700" fill="#182D36">50.4 MiB/s (0.91s)</text>
-<text x="666" y="538" font-size="11.5" font-weight="500" fill="#1E2F38">Python O(L) n-gram set (1000q)</text>
-<rect x="886" y="526" width="54.6" height="16" rx="4" fill="#8E99A4"/>
-<text x="948.6" y="538" font-size="11" font-weight="500" fill="#182D36">13.0 MiB/s (3.51s)</text>
-<text x="666" y="568" font-size="11.5" font-weight="500" fill="#1E2F38">Python O(L*|G|) naive scan (1000q)</text>
-<rect x="886" y="556" width="39.0" height="16" rx="4" fill="#8E99A4"/>
-<text x="933.0" y="568" font-size="11" font-weight="500" fill="#182D36">9.3 MiB/s (4.91s)</text>
-<text x="666" y="598" font-size="11.5" font-weight="700" fill="#1E2F38">combu-corpus O(L) hash (10000q)</text>
-<rect x="886" y="586" width="206.8" height="16" rx="4" fill="#4CA8B9"/>
-<text x="1100.8" y="598" font-size="11" font-weight="700" fill="#182D36">49.3 MiB/s (0.93s)</text>
-<text x="666" y="628" font-size="11.5" font-weight="500" fill="#1E2F38">Python O(L) n-gram set (10000q)</text>
-<rect x="886" y="616" width="47.0" height="16" rx="4" fill="#8E99A4"/>
-<text x="941.0" y="628" font-size="11" font-weight="500" fill="#182D36">11.2 MiB/s (4.08s)</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="740" viewBox="0 0 1280 740">
+<rect x="0" y="0" width="1280" height="740" fill="#FFFFFF" rx="0"/>
+<text x="24" y="40" font-family="'Segoe UI Light', 'Segoe UI', 'Noto Sans JP', sans-serif" font-size="25" font-weight="300" fill="#1A1A1A" letter-spacing="-0.3">combu-corpus Comparative Benchmark Suite</text>
+<text x="24" y="60" font-family="'Segoe UI', 'Meiryo UI', 'Noto Sans JP', sans-serif" font-size="11.5" fill="#636363">Ryzen 9 9950X · Windows 11 (AMD64) · Pure-Rust (std-only) vs Polars, HF datasets, HF datatrove &amp; datasketch</text>
+<text x="710" y="39" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="16" font-weight="600" fill="#2F5FA8">85.6 MiB/s</text>
+<text x="710" y="55" font-family="'Segoe UI', 'Meiryo UI', 'Noto Sans JP', sans-serif" font-size="10" fill="#636363">EN Full Pipeline · 16T</text>
+<line x1="836" y1="20" x2="836" y2="60" stroke="#DCDCDC" stroke-width="1"/>
+<text x="846" y="39" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="16" font-weight="600" fill="#1A1A1A">63.8 MiB/s</text>
+<text x="846" y="55" font-family="'Segoe UI', 'Meiryo UI', 'Noto Sans JP', sans-serif" font-size="10" fill="#636363">JA + AJIMEE Decontam</text>
+<line x1="972" y1="20" x2="972" y2="60" stroke="#DCDCDC" stroke-width="1"/>
+<text x="982" y="39" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="16" font-weight="600" fill="#2F5FA8">136× faster</text>
+<text x="982" y="55" font-family="'Segoe UI', 'Meiryo UI', 'Noto Sans JP', sans-serif" font-size="10" fill="#636363">Near-Dedup vs datasketch</text>
+<line x1="1108" y1="20" x2="1108" y2="60" stroke="#DCDCDC" stroke-width="1"/>
+<text x="1118" y="39" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="16" font-weight="600" fill="#1A1A1A">5.1 ms</text>
+<text x="1118" y="55" font-family="'Segoe UI', 'Meiryo UI', 'Noto Sans JP', sans-serif" font-size="10" fill="#636363">480 KiB · 0 Deps</text>
+<line x1="24" y1="74" x2="1256" y2="74" stroke="#DCDCDC" stroke-width="1"/>
+<rect x="24" y="84" width="10" height="10" fill="#4A7FD4" rx="0"/>
+<text x="39" y="93" font-family="'Segoe UI', 'Meiryo UI', 'Noto Sans JP', sans-serif" font-size="10.5" fill="#636363">combu-corpus (full pipeline: norm + clean + quality + decontam + SHA-256 + SimHash LSH)</text>
+<rect x="566" y="84" width="10" height="10" fill="#E58343" rx="0"/>
+<text x="581" y="93" font-family="'Segoe UI', 'Meiryo UI', 'Noto Sans JP', sans-serif" font-size="10.5" fill="#636363">Polars / HF datatrove / datasketch</text>
+<rect x="792" y="84" width="10" height="10" fill="#B8B8B8" rx="0"/>
+<text x="807" y="93" font-family="'Segoe UI', 'Meiryo UI', 'Noto Sans JP', sans-serif" font-size="10.5" fill="#636363">HF datasets</text>
+<rect x="24" y="108" width="608" height="286" fill="#FFFFFF" stroke="#D0D4DA" stroke-width="1" rx="0"/>
+<rect x="42" y="122" width="26" height="20" fill="#F5F5F5" stroke="#DCDCDC" stroke-width="1" rx="0"/>
+<text x="55" y="136" text-anchor="middle" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="11" font-weight="600" fill="#1A1A1A">01</text>
+<text x="78" y="137" font-family="'Segoe UI', 'Meiryo UI', 'Noto Sans JP', sans-serif" font-size="14" font-weight="600" fill="#1A1A1A">EN FineWeb-Edu Pipeline Throughput (log)</text>
+<text x="614" y="136" text-anchor="end" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="10" fill="#636363">MiB/s · 10,000 docs (45.7 MiB)</text>
+<line x1="42" y1="152" x2="614" y2="152" stroke="#DCDCDC" stroke-width="1"/>
+<line x1="182.0" y1="166" x2="182.0" y2="352" stroke="#ECECEC" stroke-width="1"/>
+<text x="182.0" y="366" text-anchor="middle" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="9.5" fill="#9A9A9A">1</text>
+<line x1="218.4" y1="166" x2="218.4" y2="352" stroke="#ECECEC" stroke-width="1"/>
+<text x="218.4" y="366" text-anchor="middle" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="9.5" fill="#9A9A9A">2</text>
+<line x1="266.4" y1="166" x2="266.4" y2="352" stroke="#ECECEC" stroke-width="1"/>
+<text x="266.4" y="366" text-anchor="middle" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="9.5" fill="#9A9A9A">5</text>
+<line x1="302.8" y1="166" x2="302.8" y2="352" stroke="#ECECEC" stroke-width="1"/>
+<text x="302.8" y="366" text-anchor="middle" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="9.5" fill="#9A9A9A">10</text>
+<line x1="339.2" y1="166" x2="339.2" y2="352" stroke="#ECECEC" stroke-width="1"/>
+<text x="339.2" y="366" text-anchor="middle" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="9.5" fill="#9A9A9A">20</text>
+<line x1="387.3" y1="166" x2="387.3" y2="352" stroke="#ECECEC" stroke-width="1"/>
+<text x="387.3" y="366" text-anchor="middle" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="9.5" fill="#9A9A9A">50</text>
+<line x1="423.6" y1="166" x2="423.6" y2="352" stroke="#ECECEC" stroke-width="1"/>
+<text x="423.6" y="366" text-anchor="middle" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="9.5" fill="#9A9A9A">100</text>
+<line x1="460.0" y1="166" x2="460.0" y2="352" stroke="#ECECEC" stroke-width="1"/>
+<text x="460.0" y="366" text-anchor="middle" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="9.5" fill="#9A9A9A">200</text>
+<text x="170" y="197.8" text-anchor="end" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="11" font-weight="600" fill="#1A1A1A">combu-corpus</text>
+<rect x="182" y="184.8" width="233.4" height="18.0" fill="#4A7FD4" rx="0"/>
+<text x="423.4" y="197.8" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="10" font-weight="600" fill="#1A1A1A">85.6 MiB/s · 89 MiB</text>
+<text x="170" y="241.2" text-anchor="end" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="11" font-weight="600" fill="#1A1A1A">Polars 2.2</text>
+<rect x="182" y="228.2" width="243.0" height="18.0" fill="#E58343" rx="0"/>
+<text x="433.0" y="241.2" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="10" font-weight="600" fill="#1A1A1A">102.7 MiB/s · 291 MiB</text>
+<text x="170" y="284.8" text-anchor="end" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="11" font-weight="400" fill="#636363">HF datasets 5.2</text>
+<rect x="182" y="271.8" width="156.4" height="18.0" fill="#B8B8B8" rx="0"/>
+<text x="346.4" y="284.8" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="10" font-weight="400" fill="#636363">19.7 MiB/s · 223 MiB</text>
+<text x="170" y="328.2" text-anchor="end" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="11" font-weight="600" fill="#1A1A1A">HF datatrove 0.10</text>
+<rect x="182" y="315.2" width="34.0" height="18.0" fill="#E58343" rx="0"/>
+<text x="224.0" y="328.2" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="10" font-weight="600" fill="#1A1A1A">1.9 MiB/s · 124 MiB</text>
+<text x="42" y="384" font-family="'Segoe UI', 'Meiryo UI', 'Noto Sans JP', sans-serif" font-size="9.5" fill="#636363">Higher is faster. Polars/datasets: filter+exact only; datatrove: filter only; combu-corpus: full pipeline.</text>
+<rect x="648" y="108" width="608" height="286" fill="#FFFFFF" stroke="#D0D4DA" stroke-width="1" rx="0"/>
+<rect x="666" y="122" width="26" height="20" fill="#F5F5F5" stroke="#DCDCDC" stroke-width="1" rx="0"/>
+<text x="679" y="136" text-anchor="middle" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="11" font-weight="600" fill="#1A1A1A">02</text>
+<text x="702" y="137" font-family="'Segoe UI', 'Meiryo UI', 'Noto Sans JP', sans-serif" font-size="14" font-weight="600" fill="#1A1A1A">JA Wikipedia Pipeline Throughput (log)</text>
+<text x="1238" y="136" text-anchor="end" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="10" fill="#636363">MiB/s · 100,000 docs (19.9 MiB)</text>
+<line x1="666" y1="152" x2="1238" y2="152" stroke="#DCDCDC" stroke-width="1"/>
+<line x1="806.0" y1="166" x2="806.0" y2="352" stroke="#ECECEC" stroke-width="1"/>
+<text x="806.0" y="366" text-anchor="middle" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="9.5" fill="#9A9A9A">1</text>
+<line x1="846.2" y1="166" x2="846.2" y2="352" stroke="#ECECEC" stroke-width="1"/>
+<text x="846.2" y="366" text-anchor="middle" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="9.5" fill="#9A9A9A">2</text>
+<line x1="899.5" y1="166" x2="899.5" y2="352" stroke="#ECECEC" stroke-width="1"/>
+<text x="899.5" y="366" text-anchor="middle" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="9.5" fill="#9A9A9A">5</text>
+<line x1="939.7" y1="166" x2="939.7" y2="352" stroke="#ECECEC" stroke-width="1"/>
+<text x="939.7" y="366" text-anchor="middle" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="9.5" fill="#9A9A9A">10</text>
+<line x1="980.0" y1="166" x2="980.0" y2="352" stroke="#ECECEC" stroke-width="1"/>
+<text x="980.0" y="366" text-anchor="middle" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="9.5" fill="#9A9A9A">20</text>
+<line x1="1033.2" y1="166" x2="1033.2" y2="352" stroke="#ECECEC" stroke-width="1"/>
+<text x="1033.2" y="366" text-anchor="middle" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="9.5" fill="#9A9A9A">50</text>
+<line x1="1073.4" y1="166" x2="1073.4" y2="352" stroke="#ECECEC" stroke-width="1"/>
+<text x="1073.4" y="366" text-anchor="middle" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="9.5" fill="#9A9A9A">100</text>
+<text x="794" y="197.8" text-anchor="end" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="11" font-weight="600" fill="#1A1A1A">combu-corpus</text>
+<rect x="806" y="184.8" width="241.3" height="18.0" fill="#4A7FD4" rx="0"/>
+<text x="1055.3" y="197.8" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="10" font-weight="600" fill="#1A1A1A">63.8 MiB/s · 38 MiB</text>
+<text x="794" y="241.2" text-anchor="end" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="11" font-weight="600" fill="#1A1A1A">Polars 2.2</text>
+<rect x="806" y="228.2" width="219.3" height="18.0" fill="#E58343" rx="0"/>
+<text x="1033.3" y="241.2" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="10" font-weight="600" fill="#1A1A1A">43.6 MiB/s · 189 MiB</text>
+<text x="794" y="284.8" text-anchor="end" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="11" font-weight="400" fill="#636363">HF datasets 5.2</text>
+<rect x="806" y="271.8" width="130.1" height="18.0" fill="#B8B8B8" rx="0"/>
+<text x="944.1" y="284.8" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="10" font-weight="400" fill="#636363">9.4 MiB/s · 161 MiB</text>
+<text x="794" y="328.2" text-anchor="end" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="11" font-weight="600" fill="#1A1A1A">HF datatrove 0.10</text>
+<rect x="806" y="315.2" width="121.0" height="18.0" fill="#E58343" rx="0"/>
+<text x="935.0" y="328.2" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="10" font-weight="600" fill="#1A1A1A">8.0 MiB/s · kept=2</text>
+<text x="666" y="384" font-family="'Segoe UI', 'Meiryo UI', 'Noto Sans JP', sans-serif" font-size="9.5" fill="#636363">Higher is faster. datatrove rejects 99.998% of unsegmented JA (kept=2) without SpaCy/Sudachi.</text>
+<rect x="24" y="412" width="608" height="286" fill="#FFFFFF" stroke="#D0D4DA" stroke-width="1" rx="0"/>
+<rect x="42" y="426" width="26" height="20" fill="#F5F5F5" stroke="#DCDCDC" stroke-width="1" rx="0"/>
+<text x="55" y="440" text-anchor="middle" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="11" font-weight="600" fill="#1A1A1A">03</text>
+<text x="78" y="441" font-family="'Segoe UI', 'Meiryo UI', 'Noto Sans JP', sans-serif" font-size="14" font-weight="600" fill="#1A1A1A">Near-Duplicate Detection Throughput (log)</text>
+<text x="614" y="440" text-anchor="end" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="10" fill="#636363">MiB/s · 5k docs + 1k dups</text>
+<line x1="42" y1="456" x2="614" y2="456" stroke="#DCDCDC" stroke-width="1"/>
+<line x1="192.9" y1="470" x2="192.9" y2="656" stroke="#ECECEC" stroke-width="1"/>
+<text x="192.9" y="670" text-anchor="middle" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="9.5" fill="#9A9A9A">0.5</text>
+<line x1="226.7" y1="470" x2="226.7" y2="656" stroke="#ECECEC" stroke-width="1"/>
+<text x="226.7" y="670" text-anchor="middle" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="9.5" fill="#9A9A9A">1</text>
+<line x1="305.1" y1="470" x2="305.1" y2="656" stroke="#ECECEC" stroke-width="1"/>
+<text x="305.1" y="670" text-anchor="middle" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="9.5" fill="#9A9A9A">5</text>
+<line x1="338.9" y1="470" x2="338.9" y2="656" stroke="#ECECEC" stroke-width="1"/>
+<text x="338.9" y="670" text-anchor="middle" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="9.5" fill="#9A9A9A">10</text>
+<line x1="417.3" y1="470" x2="417.3" y2="656" stroke="#ECECEC" stroke-width="1"/>
+<text x="417.3" y="670" text-anchor="middle" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="9.5" fill="#9A9A9A">50</text>
+<line x1="451.1" y1="470" x2="451.1" y2="656" stroke="#ECECEC" stroke-width="1"/>
+<text x="451.1" y="670" text-anchor="middle" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="9.5" fill="#9A9A9A">100</text>
+<text x="170" y="544.0" text-anchor="end" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="11" font-weight="600" fill="#1A1A1A">combu-corpus</text>
+<rect x="182" y="531.0" width="256.8" height="18.0" fill="#4A7FD4" rx="0"/>
+<text x="446.8" y="544.0" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="10" font-weight="600" fill="#1A1A1A">77.7 MiB/s · 952/1000</text>
+<text x="170" y="590.0" text-anchor="end" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="11" font-weight="600" fill="#1A1A1A">datasketch 2.0</text>
+<rect x="182" y="577.0" width="17.3" height="18.0" fill="#E58343" rx="0"/>
+<text x="207.3" y="590.0" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="10" font-weight="600" fill="#1A1A1A">0.6 MiB/s · 910/1000</text>
+<text x="42" y="688" font-family="'Segoe UI', 'Meiryo UI', 'Noto Sans JP', sans-serif" font-size="9.5" fill="#636363">Higher is faster. combu-corpus 64-bit SimHash 4-band LSH (952/1000) vs datasketch MinHashLSH (910/1000).</text>
+<rect x="648" y="412" width="608" height="286" fill="#FFFFFF" stroke="#D0D4DA" stroke-width="1" rx="0"/>
+<rect x="666" y="426" width="26" height="20" fill="#F5F5F5" stroke="#DCDCDC" stroke-width="1" rx="0"/>
+<text x="679" y="440" text-anchor="middle" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="11" font-weight="600" fill="#1A1A1A">04</text>
+<text x="702" y="441" font-family="'Segoe UI', 'Meiryo UI', 'Noto Sans JP', sans-serif" font-size="14" font-weight="600" fill="#1A1A1A">Cold-Start / Import Latency (log)</text>
+<text x="1238" y="440" text-anchor="end" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="10" fill="#636363">ms · lower is better</text>
+<line x1="666" y1="456" x2="1238" y2="456" stroke="#DCDCDC" stroke-width="1"/>
+<line x1="827.8" y1="470" x2="827.8" y2="656" stroke="#ECECEC" stroke-width="1"/>
+<text x="827.8" y="670" text-anchor="middle" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="9.5" fill="#9A9A9A">5</text>
+<line x1="857.5" y1="470" x2="857.5" y2="656" stroke="#ECECEC" stroke-width="1"/>
+<text x="857.5" y="670" text-anchor="middle" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="9.5" fill="#9A9A9A">10</text>
+<line x1="926.3" y1="470" x2="926.3" y2="656" stroke="#ECECEC" stroke-width="1"/>
+<text x="926.3" y="670" text-anchor="middle" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="9.5" fill="#9A9A9A">50</text>
+<line x1="955.9" y1="470" x2="955.9" y2="656" stroke="#ECECEC" stroke-width="1"/>
+<text x="955.9" y="670" text-anchor="middle" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="9.5" fill="#9A9A9A">100</text>
+<line x1="1024.7" y1="470" x2="1024.7" y2="656" stroke="#ECECEC" stroke-width="1"/>
+<text x="1024.7" y="670" text-anchor="middle" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="9.5" fill="#9A9A9A">500</text>
+<line x1="1054.4" y1="470" x2="1054.4" y2="656" stroke="#ECECEC" stroke-width="1"/>
+<text x="1054.4" y="670" text-anchor="middle" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="9.5" fill="#9A9A9A">1000</text>
+<line x1="1084.0" y1="470" x2="1084.0" y2="656" stroke="#ECECEC" stroke-width="1"/>
+<text x="1084.0" y="670" text-anchor="middle" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="9.5" fill="#9A9A9A">2000</text>
+<text x="794" y="501.8" text-anchor="end" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="11" font-weight="600" fill="#1A1A1A">combu-corpus</text>
+<rect x="806" y="488.8" width="23.0" height="18.0" fill="#4A7FD4" rx="0"/>
+<text x="837.0" y="501.8" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="10" font-weight="600" fill="#1A1A1A">5.1 ms</text>
+<text x="794" y="545.2" text-anchor="end" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="11" font-weight="600" fill="#1A1A1A">Polars 2.2</text>
+<rect x="806" y="532.2" width="204.3" height="18.0" fill="#E58343" rx="0"/>
+<text x="1018.3" y="545.2" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="10" font-weight="600" fill="#1A1A1A">356.8 ms</text>
+<text x="794" y="588.8" text-anchor="end" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="11" font-weight="600" fill="#1A1A1A">HF datatrove 0.10</text>
+<rect x="806" y="575.8" width="226.6" height="18.0" fill="#E58343" rx="0"/>
+<text x="1040.6" y="588.8" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="10" font-weight="600" fill="#1A1A1A">601.3 ms</text>
+<text x="794" y="632.2" text-anchor="end" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="11" font-weight="400" fill="#636363">HF datasets 5.2</text>
+<rect x="806" y="619.2" width="252.9" height="18.0" fill="#B8B8B8" rx="0"/>
+<text x="1066.9" y="632.2" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="10" font-weight="400" fill="#636363">1111.6 ms</text>
+<text x="666" y="688" font-family="'Segoe UI', 'Meiryo UI', 'Noto Sans JP', sans-serif" font-size="9.5" fill="#636363">Lower is better. Median of 5 cold CLI/import invocations; combu-corpus is a single 480 KiB std-only binary.</text>
+<text x="24" y="726" font-family="'Cascadia Mono', 'Consolas', monospace" font-size="9.5" fill="#9A9A9A">combu-corpus · std-only Rust · Safe/Combu-Glyph Norm + SHA-256 + 64-bit SimHash 4-Band LSH + O(L) Rabin-Karp Decontam · FineWeb-Edu · JA Wiki · AJIMEE-Bench v2</text>
 </svg>

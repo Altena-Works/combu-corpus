@@ -1,6 +1,6 @@
 # `combu-corpus` Benchmark Harness
 
-Reproducible comparative benchmark harness comparing `combu-corpus` against `Polars`, Hugging Face `datatrove`, Hugging Face `datasets`, `datasketch` MinHash LSH, and the in-house Mitsuse Python stdlib baseline.
+Reproducible comparative benchmark harness comparing `combu-corpus` against public open-source projects: `Polars`, Hugging Face `datasets`, Hugging Face `datatrove`, and `datasketch` MinHash LSH.
 
 ## Reproduction
 

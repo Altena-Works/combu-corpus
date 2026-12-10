@@ -25,7 +25,7 @@ impl DocLang {
     }
 }
 
-/// Built-in quality filter profiles matching Combu & Mitsuse/DeltaStream conventions.
+/// Built-in quality filter profiles matching Combu & DeltaStream conventions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum QualityProfile {
     /// Detect JA vs EN vs Code automatically and apply the matching thresholds.
