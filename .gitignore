@@ -1,9 +1,9 @@
 /target
+benches/rust-bench/target/
 **/*.rs.bk
 *.pdb
 
-# Benchmark virtualenvs & temp artifacts
-benches/.venv/
+# Temp artifacts
 benches/tmp/
 
 # Generated corpus artifacts
@@ -17,3 +17,5 @@ benches/tmp/
 *.u8
 *.u32
 *.u64
+__pycache__/
+*.pyc

@@ -1,33 +1,33 @@
-# `combu-corpus` Benchmark Harness
+# `combu-corpus` Pure-Rust Benchmark & Verification Harness
 
-Reproducible comparative benchmark harness comparing `combu-corpus` against public open-source projects: `Polars`, Hugging Face `datasets`, Hugging Face `datatrove`, and `datasketch` MinHash LSH.
+Standalone Pure-Rust benchmark suite (`benches/rust-bench/`, isolated from the `std`-only root workspace so root `Cargo.lock` stays at zero external crates).
+
+All timings are measured **in-process via `std::time::Instant`** (median, min, max of N timed runs after 1 warm-up) with **zero Python or subprocess/import overhead**.
 
 ## Reproduction
 
 ```bash
-# 1. Build combu-corpus in release mode
+# 1. Build the std-only combu-corpus CLI
 cargo build --release
 
-# 2. Create an isolated benchmark virtualenv (Python 3.12 via uv)
-uv venv --python 3.12 benches/.venv
-uv pip install --python benches/.venv/Scripts/python.exe \
-  datatrove datasets polars datasketch xxhash psutil regex nltk orjson
+# 2. Build the Pure-Rust benchmark & verification binaries
+cargo build --manifest-path benches/rust-bench/Cargo.toml --release
 
-# 3. Run all benchmark tracks (A: E2E EN+JA, B: Near-Dedup, C: Decontam Scaling, D: Cold Start)
-#    Optional: pass --en-src / --ja-src / --decontam-src (or COMBU_BENCH_* env vars) to use local corpora;
-#    otherwise deterministic synthetic EN/JA shards are generated automatically.
-benches/.venv/Scripts/python.exe benches/run_benchmarks.py --en-docs 10000 --ja-docs 100000 --repeats 3
+# 3. Run independent accuracy, brute-force parity & Jaccard sweep verification
+#    (falls back to deterministic synthetic corpora if --en-src/--ja-src/--decontam-src are omitted)
+./benches/rust-bench/target/release/verify_accuracy
 
-# 4. Run full accuracy & precision verification suite (normalization, OPH-64 F1, decontam TPR/FPR, 1T==16T determinism)
-benches/.venv/Scripts/python.exe benches/verify_accuracy.py
+# 4. Run full comparative benchmark suite (vs Polars Rust, MinHash-128 Rust, aho-corasick Rust)
+./benches/rust-bench/target/release/bench_suite --en-docs 50000 --ja-docs 300000 --repeats 3
 
-# 5. Re-render sharp-corner CTOK-style SVG dashboard
-benches/.venv/Scripts/python.exe benches/render_chart.py
+# 5. Re-render sharp-corner SVG dashboard directly from JSON
+./benches/rust-bench/target/release/render_chart
 ```
 
-Outputs are written to:
+To run against local corpora, pass `--en-src <path> --ja-src <path> --decontam-src <path>` or set `COMBU_BENCH_EN_SRC`, `COMBU_BENCH_JA_SRC`, and `COMBU_BENCH_DECONTAM`.
+
+Outputs:
 - `docs/results/benchmark_results.json`
+- `docs/results/accuracy_results.json`
 - `docs/assets/corpus_benchmark_suite.svg`
 - Summary report: `docs/BENCHMARKS.md`
-
-Both `run_benchmarks.py` and `verify_accuracy.py` run completely standalone with deterministic synthetic data when no external corpus paths are supplied.

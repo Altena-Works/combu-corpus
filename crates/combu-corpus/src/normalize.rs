@@ -41,54 +41,97 @@ impl NormMode {
 
 /// Normalize text according to `mode`, trimming outer whitespace and collapsing excessive blank lines.
 pub fn normalize_text(input: &str, mode: NormMode) -> String {
-    if input.is_ascii() {
-        return normalize_ascii(input, mode);
-    }
     let mut out = String::with_capacity(input.len());
-    let mut chars = input.chars().peekable();
+    normalize_text_into(input, mode, &mut out);
+    out
+}
+
+/// Normalize text directly into a reusable `String` buffer (zero per-document heap allocation).
+/// Handles ASCII bytes `< 0x80` directly in a tight byte loop even inside mixed-UTF-8 documents.
+pub fn normalize_text_into(input: &str, mode: NormMode, out: &mut String) {
+    out.clear();
+    let bytes = input.as_bytes();
+    let len = bytes.len();
+    out.reserve(len);
     let mut prev_was_space = false;
     let mut consecutive_newlines = 0usize;
+    let mut i = 0usize;
 
-    while let Some(ch) = chars.next() {
-        // Normalize CRLF / CR -> LF
-        if ch == '\r' {
-            if chars.peek() == Some(&'\n') {
-                chars.next();
-            }
-            if !out.is_empty() && consecutive_newlines < 2 {
-                if out.ends_with(' ') {
-                    out.pop();
+    while i < len {
+        let b = bytes[i];
+        if b < 0x80 {
+            // Fast run of normal printable non-space ASCII (0x21..=0x7E)
+            if b > 0x20 && b < 0x7F {
+                let start = i;
+                i += 1;
+                while i < len {
+                    let c = bytes[i];
+                    if c > 0x20 && c < 0x7F {
+                        i += 1;
+                    } else {
+                        break;
+                    }
                 }
-                out.push('\n');
-                consecutive_newlines += 1;
+                // SAFETY: `bytes[start..i]` are all ASCII (0x21..=0x7E).
+                out.push_str(unsafe { std::str::from_utf8_unchecked(&bytes[start..i]) });
+                prev_was_space = false;
+                consecutive_newlines = 0;
+                continue;
             }
-            prev_was_space = false;
+            i += 1;
+            if b == b'\r' {
+                if i < len && bytes[i] == b'\n' {
+                    i += 1;
+                }
+                if !out.is_empty() && consecutive_newlines < 2 {
+                    if out.ends_with(' ') {
+                        out.pop();
+                    }
+                    out.push('\n');
+                    consecutive_newlines += 1;
+                }
+                prev_was_space = false;
+                continue;
+            }
+            if b == b'\n' {
+                if !out.is_empty() && consecutive_newlines < 2 {
+                    if out.ends_with(' ') {
+                        out.pop();
+                    }
+                    out.push('\n');
+                    consecutive_newlines += 1;
+                }
+                prev_was_space = false;
+                continue;
+            }
+            if (b < 0x20 && b != b'\t') || b == 0x7F {
+                continue;
+            }
+            if mode == NormMode::Raw {
+                out.push(b as char);
+                consecutive_newlines = 0;
+                continue;
+            }
+            // b == b' ' || b == b'\t'
+            if !out.is_empty() && !out.ends_with('\n') && !prev_was_space {
+                out.push(b as char);
+                prev_was_space = b == b' ';
+            }
             continue;
         }
-        if ch == '\n' {
-            if !out.is_empty() && consecutive_newlines < 2 {
-                if out.ends_with(' ') {
-                    out.pop();
-                }
-                out.push('\n');
-                consecutive_newlines += 1;
-            }
-            prev_was_space = false;
-            continue;
-        }
 
-        // Drop control chars (except \t) and zero-width / BOM / replacement garbage
+        // Non-ASCII UTF-8 char
+        let ch = input[i..].chars().next().unwrap();
+        i += ch.len_utf8();
+
         if is_drop_char(ch) {
             continue;
         }
-
         if mode == NormMode::Raw {
             out.push(ch);
             consecutive_newlines = 0;
             continue;
         }
-
-        // Normalize spaces (NBSP, ideographic space U+3000, thin spaces) -> ASCII space
         if is_unicode_space(ch) {
             if !out.is_empty() && !out.ends_with('\n') && !prev_was_space {
                 out.push(' ');
@@ -96,27 +139,25 @@ pub fn normalize_text(input: &str, mode: NormMode) -> String {
             }
             continue;
         }
-
-        // Halfwidth Katakana -> Fullwidth Katakana (with dakuten/handakuten combining)
         if ('\u{FF61}'..='\u{FF9F}').contains(&ch) {
-            let next = chars.peek().copied();
+            let next = if i < len {
+                input[i..].chars().next()
+            } else {
+                None
+            };
             let (mapped, consumed_next) = map_halfwidth_katakana(ch, next);
             if consumed_next {
-                chars.next();
+                if let Some(nc) = next {
+                    i += nc.len_utf8();
+                }
             }
             out.push(mapped);
             prev_was_space = false;
             consecutive_newlines = 0;
             continue;
         }
-
-        // Fullwidth ASCII printable range U+FF01..=U+FF5E
         if ('\u{FF01}'..='\u{FF5E}').contains(&ch) {
             let ascii = char::from_u32((ch as u32) - 0xFEE0).unwrap_or(ch);
-            // Keep Japanese fullwidth parens/exclamation/question if followed/preceded by CJK?
-            // In Safe mode, fold fullwidth alphanumeric & common ASCII symbols consistently
-            // while keeping `！`, `？`, `（`, `）` only in JA punctuation if desired — here
-            // folding alnum + ASCII symbols matches NFKC behavior cleanly for EN/JA mixed corpora.
             let mapped = if mode == NormMode::Safe
                 && matches!(ch, '！' | '？' | '（' | '）' | '：' | '；')
             {
@@ -129,7 +170,6 @@ pub fn normalize_text(input: &str, mode: NormMode) -> String {
             consecutive_newlines = 0;
             continue;
         }
-
         if mode == NormMode::Compat {
             if let Some(folded) = fold_compat_str(ch) {
                 out.push_str(folded);
@@ -138,15 +178,6 @@ pub fn normalize_text(input: &str, mode: NormMode) -> String {
                 continue;
             }
         }
-
-        if ch == ' ' || ch == '\t' {
-            if !out.is_empty() && !out.ends_with('\n') && !prev_was_space {
-                out.push(if ch == '\t' { '\t' } else { ' ' });
-                prev_was_space = ch == ' ';
-            }
-            continue;
-        }
-
         out.push(ch);
         prev_was_space = false;
         consecutive_newlines = 0;
@@ -155,119 +186,113 @@ pub fn normalize_text(input: &str, mode: NormMode) -> String {
     while out.ends_with('\n') || out.ends_with(' ') {
         out.pop();
     }
-    out
-}
-
-/// Fast byte-level ASCII normalization path (exact parity with the general Unicode path).
-fn normalize_ascii(input: &str, mode: NormMode) -> String {
-    let bytes = input.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut prev_was_space = false;
-    let mut consecutive_newlines = 0usize;
-    let mut i = 0usize;
-
-    while i < bytes.len() {
-        let b = bytes[i];
-        i += 1;
-        if b == b'\r' {
-            if i < bytes.len() && bytes[i] == b'\n' {
-                i += 1;
-            }
-            if !out.is_empty() && consecutive_newlines < 2 {
-                if out.last() == Some(&b' ') {
-                    out.pop();
-                }
-                out.push(b'\n');
-                consecutive_newlines += 1;
-            }
-            prev_was_space = false;
-            continue;
-        }
-        if b == b'\n' {
-            if !out.is_empty() && consecutive_newlines < 2 {
-                if out.last() == Some(&b' ') {
-                    out.pop();
-                }
-                out.push(b'\n');
-                consecutive_newlines += 1;
-            }
-            prev_was_space = false;
-            continue;
-        }
-        if (b < 0x20 && b != b'\t') || b == 0x7F {
-            continue;
-        }
-        if mode == NormMode::Raw {
-            out.push(b);
-            consecutive_newlines = 0;
-            continue;
-        }
-        if b == b' ' || b == b'\t' {
-            if !out.is_empty() && out.last() != Some(&b'\n') && !prev_was_space {
-                out.push(b);
-                prev_was_space = b == b' ';
-            }
-            continue;
-        }
-        out.push(b);
-        prev_was_space = false;
-        consecutive_newlines = 0;
-    }
-
-    while matches!(out.last(), Some(b'\n' | b' ')) {
-        out.pop();
-    }
-    // SAFETY: `out` only contains ASCII bytes copied from `input`.
-    unsafe { String::from_utf8_unchecked(out) }
 }
 
 /// Aggressive canonical form used specifically for decontamination & near-dedup matching:
 /// folds whitespace, lowercases ASCII, folds fullwidth ASCII/kana and smart punctuation.
 pub fn canonical_for_match(input: &str) -> String {
-    if input.is_ascii() {
-        let bytes = input.as_bytes();
-        let mut out = Vec::with_capacity(bytes.len());
-        let mut prev_sp = false;
-        for &b in bytes {
-            if b.is_ascii_whitespace() {
-                if !out.is_empty() && !prev_sp {
-                    out.push(b' ');
-                    prev_sp = true;
-                }
-            } else if b >= 0x20 && b != 0x7F {
-                out.push(b.to_ascii_lowercase());
-                prev_sp = false;
-            }
-        }
-        if out.last() == Some(&b' ') {
-            out.pop();
-        }
-        // SAFETY: `out` only contains valid ASCII bytes.
-        return unsafe { String::from_utf8_unchecked(out) };
-    }
-    let norm = normalize_text(input, NormMode::Compat);
-    let mut out = String::with_capacity(norm.len());
+    let mut out = String::with_capacity(input.len());
+    canonical_for_match_into(input, &mut out);
+    out
+}
+
+/// Single-pass fused canonicalization into a reusable `String` buffer (zero intermediate allocation).
+/// Handles ASCII bytes `< 0x80` directly even when the document contains smart quotes or CJK chars.
+pub fn canonical_for_match_into(input: &str, out: &mut String) {
+    out.clear();
+    let bytes = input.as_bytes();
+    let len = bytes.len();
+    out.reserve(len);
     let mut prev_sp = false;
-    for ch in norm.chars() {
-        if ch.is_whitespace() {
+    let mut i = 0usize;
+
+    while i < len {
+        let b = bytes[i];
+        if b < 0x80 {
+            if b > 0x20 && b < 0x7F {
+                // Fast run of already-lowercase printable ASCII (common in EN prose!)
+                if !b.is_ascii_uppercase() {
+                    let start = i;
+                    i += 1;
+                    while i < len {
+                        let c = bytes[i];
+                        if c > 0x20 && c < 0x7F && !c.is_ascii_uppercase() {
+                            i += 1;
+                        } else {
+                            break;
+                        }
+                    }
+                    // SAFETY: all bytes in `start..i` are printable non-uppercase ASCII.
+                    out.push_str(unsafe { std::str::from_utf8_unchecked(&bytes[start..i]) });
+                } else {
+                    out.push(b.to_ascii_lowercase() as char);
+                    i += 1;
+                }
+                prev_sp = false;
+                continue;
+            }
+            i += 1;
+            if matches!(b, b' ' | b'\t' | b'\n' | b'\r') && !out.is_empty() && !prev_sp {
+                out.push(' ');
+                prev_sp = true;
+            }
+            // Other ASCII control chars (<0x20 or 0x7F) are dropped (exact parity with Compat norm).
+            continue;
+        }
+
+        let ch = input[i..].chars().next().unwrap();
+        i += ch.len_utf8();
+
+        if is_drop_char(ch) {
+            continue;
+        }
+        if is_unicode_space(ch) || ch.is_whitespace() {
             if !out.is_empty() && !prev_sp {
                 out.push(' ');
                 prev_sp = true;
             }
-        } else if ch.is_ascii() {
-            out.push(ch.to_ascii_lowercase());
+            continue;
+        }
+        if ('\u{FF61}'..='\u{FF9F}').contains(&ch) {
+            let next = if i < len {
+                input[i..].chars().next()
+            } else {
+                None
+            };
+            let (mapped, consumed_next) = map_halfwidth_katakana(ch, next);
+            if consumed_next {
+                if let Some(nc) = next {
+                    i += nc.len_utf8();
+                }
+            }
+            out.push(mapped);
             prev_sp = false;
-        } else {
-            for lc in ch.to_lowercase() {
-                out.push(lc);
+            continue;
+        }
+        if ('\u{FF01}'..='\u{FF5E}').contains(&ch) {
+            let ascii = char::from_u32((ch as u32) - 0xFEE0).unwrap_or(ch);
+            out.push(ascii.to_ascii_lowercase());
+            prev_sp = false;
+            continue;
+        }
+        if let Some(folded) = fold_compat_str(ch) {
+            for fc in folded.chars() {
+                for lc in fc.to_lowercase() {
+                    out.push(lc);
+                }
             }
             prev_sp = false;
+            continue;
         }
+        for lc in ch.to_lowercase() {
+            out.push(lc);
+        }
+        prev_sp = false;
     }
+
     if out.ends_with(' ') {
         out.pop();
     }
-    out
 }
 
 #[inline]

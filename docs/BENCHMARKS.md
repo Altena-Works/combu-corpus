@@ -1,122 +1,107 @@
-# `combu-corpus` Comparative Benchmarks
+# `combu-corpus` Pure-Rust Comparative Benchmarks
 
-This document reports head-to-head measurements comparing **`combu-corpus`** (Pure-Rust, `std`-only, single `480 KiB` binary) against widely used LLM corpus curation and deduplication stacks on identical local inputs.
+This document reports **in-process, Pure-Rust** head-to-head measurements comparing **`combu-corpus`** (`std`-only, `691 KiB` static binary, 0 external crates) against native Rust libraries (`polars 0.46`, `aho-corasick 1`, and a native Rust `MinHash-128` LSH baseline) with **zero Python runtime or subprocess startup overhead**.
 
-![combu-corpus Comparative Benchmark Suite](assets/corpus_benchmark_suite.svg)
+![combu-corpus Pure-Rust Comparative Benchmark Suite](assets/corpus_benchmark_suite.svg)
 
-Raw data: [`results/benchmark_results.json`](results/benchmark_results.json) · Harness: [`benches/run_benchmarks.py`](../benches/run_benchmarks.py) · Chart renderer: [`benches/render_chart.py`](../benches/render_chart.py)
+Raw data: [`results/benchmark_results.json`](results/benchmark_results.json) · Accuracy data: [`results/accuracy_results.json`](results/accuracy_results.json) · Pure-Rust harness: [`benches/rust-bench/`](../benches/rust-bench/)
 
 ---
 
 ## 1. Setup & Methodology
 
-- **Machine**: Windows 11 x64 (`AMD64`, 32 logical cores / AMD Ryzen 9 9950X 16C/32T).
-- **Corpora** (not redistributed; `run_benchmarks.py` falls back to deterministic synthetic corpora when local files are absent):
-  - **EN (`Track A1`)**: First 10,000 documents from FineWeb-Edu (`fw_train.jsonl`, **45.71 MiB** UTF-8 JSONL).
-  - **JA (`Track A2`)**: First 100,000 documents from Japanese Wikipedia (`clean_ja_v2_wiki_decontam.jsonl`, normalized to `{"text": ...}`, **19.86 MiB** UTF-8 JSONL).
-  - **Decontamination index**: Real `AJIMEE-Bench v2` (`evaluation_items.json`) in Track A; 100 / 1,000 / 10,000 unique-prefix benchmark items in Track C.
-  - **Near-dedup ground truth (`Track B`)**: 5,000 unique FineWeb-Edu documents (`300..4,000` chars) + 500 injected exact duplicates + 500 injected near-duplicates (punctuation edits & mid-document token edits; **11.67 MiB** total).
-- **Baselines** (isolated `uv` Python 3.12 environment in `benches/.venv`):
-  - **Polars `2.2.0`** (16T Rust DataFrame): `read_ndjson` → length/boilerplate filter → `.unique(subset=["text"])` → `write_ndjson` (filter + exact dedup only; no SimHash LSH or N-gram decontamination).
-  - **Hugging Face `datasets 5.2.0`** (1P): `load_dataset("json")` → batched `.map()` NFKC + hash → `.filter()` quality + exact dedup → `.to_json()`.
-  - **Hugging Face `datatrove 0.10.1`** (1W): `LocalPipelineExecutor` with `JsonlReader` → `GopherQualityFilter` + `GopherRepetitionFilter` + `C4QualityFilter` → `JsonlWriter` using a lightweight regex `WordTokenizer` (best-case speed without SpaCy model overhead; filter-only, no dedup/decontam in this pass).
-  - **`datasketch 2.0.0`** (1T): `MinHash(num_perm=128)` + `MinHashLSH(threshold=0.8)`.
-- **`combu-corpus` configuration**: Single representative run per track — default full pipeline (`--threads 16`, Unicode safe normalization + HTML/boilerplate cleaning + quality gate + 13-gram Bloom + rolling Rabin-Karp decontamination + SHA-256 exact dedup + Densified OPH-64 MinHash 8-band LSH near-dedup + Train/Val split). Output is byte-identical across thread counts.
-- **Timing & Memory**: Each engine runs in an isolated subprocess; wall-clock time is the **median of 3 timed runs** after 1 warm-up run. Peak RSS (MiB) is sampled via `psutil` across the process tree. `MiB/s` = input UTF-8 bytes / `2^20` / median seconds.
+- **Machine**: Windows 11 x64 (`x86_64`, 32 logical cores / AMD Ryzen 9 9950X 16C/32T).
+- **Timing method**: In-process `std::time::Instant::now()` — **median (min..max) of 3 timed runs** after 1 warm-up run. No subprocess spawn, no interpreter startup, no Python library import overhead.
+- **Corpora** (not redistributed; `bench_suite` and `verify_accuracy` automatically generate deterministic synthetic corpora when local files are absent):
+  - **EN (`Track A1`)**: First 50,000 documents from FineWeb-Edu (**234.14 MiB** UTF-8 JSONL).
+  - **JA (`Track A2`)**: First 300,000 documents from Japanese Wikipedia (**57.97 MiB** UTF-8 JSONL).
+  - **Decontamination index**: Real `AJIMEE-Bench v2` (`evaluation_items.json`) in Track A; 100 / 1,000 / 10,000 canonical 13-char patterns (including 25 real corpus substrings for non-trivial parity) in Track C.
+  - **Near-dedup ground truth (`Track B`)**: 5,000 unique FineWeb-Edu documents (`400..4,000` bytes) + 500 exact duplicates + 500 ID-tracked word-substitution near-duplicates (~5% word replacement, Jaccard ~0.90).
+- **Pure-Rust Baselines** (`benches/rust-bench/Cargo.toml`, isolated from root workspace):
+  - **Polars Rust (`polars 0.46`)**: `JsonLineReader` → eager lazy-filter (`len_chars` + boilerplate regex) → `unique_stable(subset=["text"])` → `JsonWriter` (filter + exact unique only; eager in-RAM DataFrame; no near-dedup or N-gram decontamination).
+  - **Classic MinHash-128 Rust**: 128-permutation universal MinHash with `16 bands × 8 rows` LSH (`>= 102/128 ≈ 0.80` verification) parallelized with `rayon` at identical `16T` and `1T` thread counts.
+  - **`aho-corasick 1` Rust**: Native multi-pattern automaton (SIMD Teddy for small pattern counts, DFA/NFA for larger sets) parallelized with `rayon` at identical `16T` and `1T` thread counts, verified for **exact document-level hit parity** against `DecontamIndex`.
 
 ---
 
-## 2. Track A: End-to-End Pipeline Throughput
+## 2. Track A: End-to-End JSONL Pipeline Throughput (In-Process)
 
-### A1. English FineWeb-Edu (10,000 docs, 45.71 MiB JSONL)
+### A1. English FineWeb-Edu (50,000 docs, 234.14 MiB JSONL)
 
-| Engine | Scope | Median (s) | Throughput (MiB/s) | Docs/s | Peak RSS (MiB) | Kept docs |
+| Engine | Scope | Threads | Median (s) | Min..Max (s) | Throughput (MiB/s) | Docs/s | Kept (`train+val`) |
+|---|---|---:|---:|---|---:|---:|---:|
+| **`combu-corpus` (filter+exact)** | norm + clean + quality + SHA-NI SHA-256 (apples-to-apples scope) | 16T | **0.2775** | `0.276..0.302` | **843.66** | **180,161** | 49,416 |
+| **`combu-corpus` (full)** | norm + clean + quality + decontam + SHA-256 + full-doc OPH-64 | 16T | **0.3785** | `0.371..0.399` | **618.59** | **132,099** | 47,999 |
+| `Polars Rust` | eager length/regex filter + `unique_stable` (no near/decontam) | 16T | 0.6280 | `0.473..0.656` | 372.86 | 79,624 | 48,854 |
+| `combu-corpus` (full, 1T) | full pipeline, single-thread baseline | 1T | 3.9946 | `3.992..3.995` | 58.61 | 12,517 | 47,999 |
+
+**Takeaways (EN)**:
+- Combining hardware SHA-NI (`std::arch`), byte-oriented ASCII inner loops across mixed-UTF-8 documents, SWAR 8-byte JSON unescape/escape, zero-alloc stack repetition tables, per-worker reusable buffers, and overlapped reader/worker/writer threads, `combu-corpus` (`filter+exact`) reaches **843.66 MiB/s** — **2.26× (+126%) faster than native `Polars Rust`** (`372.86 MiB/s`).
+- Even with the **full pipeline** (13-gram decontamination + full-document OPH-64 near-dedup + Train/Val splitting), `combu-corpus` sustains **618.59 MiB/s** — **1.66× (+66%) faster than native `Polars Rust`**, scaling `10.6×` over its `1T` baseline (`58.61 MiB/s`).
+
+### A2. Japanese Wikipedia (300,000 docs, 57.97 MiB JSONL + AJIMEE-Bench v2)
+
+| Engine | Scope | Threads | Median (s) | Min..Max (s) | Throughput (MiB/s) | Docs/s | Kept (`train+val`) |
+|---|---|---:|---:|---|---:|---:|---:|
+| **`combu-corpus` (filter+exact)** | norm + clean + quality + SHA-NI SHA-256 (apples-to-apples scope) | 16T | **0.1347** | `0.127..0.149` | **430.33** | **2,226,978** | 212,291 |
+| **`combu-corpus` (full)** | norm + clean + quality + AJIMEE decontam + SHA-256 + OPH-64 | 16T | **0.2023** | `0.181..0.204` | **286.50** | **1,482,646** | 210,909 |
+| `Polars Rust` | eager length/regex filter + `unique_stable` (no near/decontam) | 16T | 0.2890 | `0.249..0.339` | 200.57 | 1,037,989 | 212,402 |
+| `combu-corpus` (full, 1T) | full pipeline, single-thread baseline | 1T | 1.9674 | `1.679..1.967` | 29.47 | 152,488 | 210,909 |
+
+**Takeaways (JA)**:
+- On 300k multi-byte UTF-8 Japanese documents, `combu-corpus` (`filter+exact`) reaches **430.33 MiB/s (2.23M docs/s)** — **2.15× (+115%) faster than native `Polars Rust`**.
+- Even with **full AJIMEE decontamination + full-document OPH-64 near-dedup enabled**, `combu-corpus` (`286.50 MiB/s`) remains **1.43× (+43%) faster than native `Polars Rust`** (`200.57 MiB/s`).
+
+---
+
+## 3. Track B: Near-Duplicate Detection (Pure Rust, Symmetric `16T` & `1T`, ID-Tracked)
+
+Input: 5,000 unique FineWeb-Edu docs + 1,000 ID-tracked injected duplicates (500 exact + 500 ~5% word-substitution near-duplicates). Full-document shingles (no prefix truncation).
+
+| Engine | Method | Threads | Median (s) | Throughput (MiB/s) | Docs/s | ID-Tracked Recall |
 |---|---|---:|---:|---:|---:|---:|
-| **`combu-corpus`** | **full** (norm + clean + qual + decontam + SHA-256 + OPH-64 MinHash LSH, 16T) | **0.215** | **212.92** | **46,577** | **74.7** | 9,763 |
-| `Polars 2.2` | length/boilerplate filter + exact unique only (16T) | 0.482 | 94.88 | 20,756 | 295.6 | 9,712 |
-| `HF datasets 5.2` | NFKC + length filter + exact dedup (1P) | 2.371 | 19.28 | 4,217 | 226.8 | 9,906 |
-| `HF datatrove 0.10` | GopherQual + GopherRep + C4 filter only (1W) | 25.195 | 1.81 | 397 | 125.0 | 9,919 |
+| **`combu-corpus` OPH-64** | 64-bin Densified OPH MinHash 8-band LSH | 16T | **0.0070** | **1,637.62** | **852,745** | **996 / 1,000 (99.6%)** |
+| `MinHash-128 Rust` | Classic 128-perm MinHash `16×8` LSH | 16T | 0.0880 | 130.92 | 68,173 | 996 / 1,000 (99.6%) |
+| **`combu-corpus` OPH-64** | 64-bin Densified OPH MinHash 8-band LSH | 1T | **0.0837** | **137.66** | **71,681** | **996 / 1,000 (99.6%)** |
+| `MinHash-128 Rust` | Classic 128-perm MinHash `16×8` LSH | 1T | 1.1074 | 10.40 | 5,418 | 996 / 1,000 (99.6%) |
 
-**Key takeaways (EN)**:
-- Even while running the **full pipeline** (overlapped JSONL I/O + parallel JSON parse/escape + zero-copy cleaning + cache-resident Bloom + rolling Rabin-Karp decontamination + SHA-256 + Densified OPH-64 MinHash LSH), `combu-corpus` reaches **212.92 MiB/s** — **2.24× faster (+124%) than `Polars 2.2`** with **3.96× less peak RAM** (`74.7 MiB` vs `295.6 MiB`), **11.0× faster than `HF datasets`**, and **117× faster than `HF datatrove`**.
-
-### A2. Japanese Wikipedia (100,000 docs, 19.86 MiB JSONL + AJIMEE-Bench v2 Decontam)
-
-| Engine | Scope | Median (s) | Throughput (MiB/s) | Docs/s | Peak RSS (MiB) | Kept docs |
-|---|---|---:|---:|---:|---:|---:|
-| **`combu-corpus`** | **full** (norm + clean + qual + AJIMEE decontam + SHA-256 + OPH-64 MinHash LSH, 16T) | **0.210** | **94.57** | **476,190** | **53.3** | 70,553 |
-| `Polars 2.2` | length/boilerplate filter + exact unique only (16T) | 0.419 | 47.34 | 238,379 | 186.7 | 71,694 |
-| `HF datasets 5.2` | NFKC + length/JA ratio + exact dedup (1P) | 2.101 | 9.45 | 47,592 | 161.8 | 71,687 |
-| `HF datatrove 0.10`* | GopherQual + GopherRep + C4 filter only (1W) | 2.572 | 7.72 | 38,882 | 100.1 | **2*** |
-
-> \* **Japanese note for `datatrove`**: `GopherQualityFilter`'s default word-length and stop-word heuristics assume whitespace-segmented words. Without an external Japanese morphological analyzer (`spacy` + `sudachi`/`ginza`), `datatrove` rejected **99,998 / 100,000** valid Japanese Wikipedia sentences (`kept=2`), which also short-circuits downstream filters. `combu-corpus` handles unsegmented Japanese natively using character-level ratios, char N-gram repetition, CJK 2-gram OPH MinHash, and CJK-variant-safe normalization (`--norm safe`).
-
-**Key takeaways (JA)**:
-- On Japanese prose with full AJIMEE decontamination and OPH-64 MinHash LSH enabled, `combu-corpus` reaches **94.57 MiB/s (476k docs/s)** — **2.00× faster (+100%) than `Polars 2.2`** with **3.50× less RAM** (`53.3 MiB` vs `186.7 MiB`), and **10.0× faster than `HF datasets`**.
+- **`12.5×` faster at 16T** (`1,637.6` vs `130.9 MiB/s`) and **`13.2×` faster at 1T** (`137.7` vs `10.4 MiB/s`) than native Rust 128-permutation MinHash LSH at **identical 99.6% ID-tracked recall**.
 
 ---
 
-## 3. Track B: Near-Duplicate Detection (Densified OPH-64 MinHash LSH vs `datasketch`)
+## 4. Track C: Benchmark Decontamination Scaling (`combu-corpus` vs `aho-corasick` Rust)
 
-Input: 5,000 unique FineWeb-Edu documents + 500 exact duplicates + 500 near-duplicate edits (**11.67 MiB**).
+Scanning 10,000 canonical FineWeb-Edu documents against 100 / 1,000 / 10,000 canonical 13-char patterns, asserting **exact hit-count parity (`421 == 421`)** on every configuration.
 
-| Engine | Method | Median (s) | Throughput (MiB/s) | Docs/s | Peak RSS (MiB) | Duplicates caught |
-|---|---|---:|---:|---:|---:|---:|
-| **`combu-corpus`** | 64-bin Densified OPH MinHash 8-band LSH (`>= 51/64`, 16T) | **0.077** | **152.28** | **78,243** | **34.5** | **1,006 / 1,000** (501 exact + 505 near) |
-| `datasketch 2.0` | MinHashLSH (`128 perm, th=0.8`, 1T) | 21.072 | 0.55 | 285 | 101.9 | 910 / 1,000 |
+| Pattern Count | `combu-corpus` (`16T`) | `aho-corasick` (`16T`) | `combu-corpus` (`1T`) | `aho-corasick` (`1T`) | Verified Hits |
+|---:|---:|---:|---:|---:|---:|
+| 100 | 5,002.0 MiB/s (`0.0090 s`) | **11,313.1 MiB/s** (`0.0040 s`) | 421.6 MiB/s (`0.1072 s`) | **908.0 MiB/s** (`0.0498 s`) | 421 == 421 |
+| 1,000 | **5,163.1 MiB/s** (`0.0088 s`) | 2,856.0 MiB/s (`0.0158 s`) | **419.5 MiB/s** (`0.1077 s`) | 217.4 MiB/s (`0.2078 s`) | 421 == 421 |
+| 10,000 | **4,229.7 MiB/s** (`0.0107 s`) | 2,977.0 MiB/s (`0.0152 s`) | **401.0 MiB/s** (`0.1127 s`) | 221.8 MiB/s (`0.2037 s`) | 421 == 421 |
 
-- **`277×` faster** than `datasketch` MinHashLSH, with **2.95× lower peak RAM** and **100% recall** on all 1,000 injected exact/near duplicates (+6 pre-existing FineWeb-Edu near-duplicates).
-
----
-
-## 4. Track C: Benchmark Decontamination Scaling (`O(L)` vs `O(L · |G|)`)
-
-Scanning 10,000 FineWeb-Edu documents (**45.71 MiB**) against 100 / 1,000 / 10,000 unique-prefix benchmark items (`13-gram`).
-
-| Benchmark items | `combu-corpus` parallel Bloom + rolling Rabin-Karp (`O(L)`) | Python `O(L)` n-gram set | Python naive substring (`O(L·\|G\|)`) |
-|---:|---:|---:|---:|
-| 100 | **0.110 s** (`415.5 MiB/s`) | 3.823 s (`12.0 MiB/s`) | 0.969 s (`47.2 MiB/s`) |
-| 1,000 | **0.092 s** (`496.8 MiB/s`) | 3.540 s (`12.9 MiB/s`) | 4.983 s (`9.2 MiB/s`) |
-| 10,000 | **0.118 s** (`387.4 MiB/s`) | 4.183 s (`10.9 MiB/s`) | *(scales linearly, >40 s)* |
-
-- `combu-corpus` sustains **387–497 MiB/s** across a **100×** increase in benchmark index size (`100 → 10,000` items) — **8.8× faster** than naive Python at 100 items and **35.4× faster** than Python's hashed N-gram set at 10,000 items.
+- At **100 patterns**, `aho-corasick`'s SIMD Teddy prefilter is `2.3×` faster.
+- At **1,000–10,000 patterns** (realistic evaluation benchmark suites), `combu-corpus`'s 256 KiB L2-resident 2-hash Bloom + rolling Rabin-Karp sustains `401–422 MiB/s` (1T) and `4.1–5.0 GiB/s` (16T), outperforming `aho-corasick` by **`1.42×–1.81×` at 16T** (`1.81×–1.93×` at 1T) at exact hit parity.
 
 ---
 
-## 5. Track D: Cold-Start Latency & Deployment Footprint
+## 5. Track D: Static Binary Footprint & Dependencies
 
-| Tool / Runtime | Binary / Install Footprint | Cold-start / Import Median (ms) | Runtime Dependencies |
-|---|---|---:|---|
-| **`combu-corpus`** | **584 KiB** single executable | **4.96 ms** | **None (`std`-only)** |
-| `Polars 2.2` | ~50+ MiB wheel | 380.80 ms (`77×`) | Python + Polars native lib |
-| `HF datatrove 0.10` | Python + `regex`/`nltk`/... | 640.49 ms (`129×`) | 15+ packages (+ SpaCy/Sudachi for JA) |
-| `HF datasets 5.2` | Python + PyArrow + HF Hub | 1,145.34 ms (`231×`) | 20+ packages |
+| Binary | Release Size | External Crates | Notes |
+|---|---:|---:|---|
+| **`combu-corpus`** | **691 KiB** | **0** | Pure Rust `std`-only single executable |
+| `combu-corpus-bench` (Polars+Rayon+AC) | 31,521 KiB (`30.8 MiB`) | 200+ | Native Rust binary linking `polars`, `rayon`, `aho-corasick`, `serde` |
 
 ---
 
-## 6. Accuracy & Correctness Verification (`benches/verify_accuracy.py`)
+## 6. Independent Accuracy & Parity Verification (`verify_accuracy`)
 
-| Verification Check | English (FineWeb-Edu) | Japanese (Wikipedia + AJIMEE) |
-|---|---:|---:|
-| **Unicode Safe Norm & CJK Variant Preservation** | Fullwidth/HW-kana/BOM folded | **13/13** CJK variants preserved (`﨑髙邊齋澤廣櫻國學龍鷗凜堯`) |
-| **Near-Dedup Recall: Exact / Punct+WS / Single-Edit / Minor-Tail** | **100% / 100% / 100% / 100%** (800/800) | **100% / 100% / 100% / 100%** (800/800) |
-| **Near-Dedup Conservative Precision / F1** (2,000 distinct docs) | **99.88% / 99.94%** (`0.05%` flag rate) | **99.88% / 99.94%** (`0.05%` flag rate) |
-| **Benchmark Decontamination Recall / Precision** (300 leaks + 1,000 clean) | — | **100.0% / 100.0%** (`300/300` caught, `0` FP) |
-| **1T vs 16T Bit-Exact Determinism & Zero Train/Val Overlap** | **SHA-256 identical**, `0` overlap | **SHA-256 identical**, `0` overlap |
+All checks run in Pure Rust against independent non-circular references ([`results/accuracy_results.json`](results/accuracy_results.json) & `cargo test --test accuracy_audit`):
 
----
-
-## 7. Feature & Trade-off Matrix (Honest Boundaries)
-
-| Capability | `combu-corpus` | `HF datatrove` | `HF datasets` | `Polars` |
-|---|---|---|---|---|
-| Zero external deps / single static binary | **Yes (584 KiB)** | No | No | No |
-| Native unsegmented Japanese + CJK variant preservation | **Yes (`--norm safe`)** | Needs SpaCy/Sudachi | Manual | Manual |
-| Single-pass Exact SHA-256 + Densified OPH-64 MinHash LSH | **Yes (F1 99.9%)** | Multi-stage MinHash | Manual | Exact only |
-| Built-in `O(L)` benchmark decontamination (JSON/JSONL/TSV/TXT) | **Yes** | No (custom) | No | No |
-| Standard UTF-8 JSONL + JSON manifest output | **Yes** | Yes | Yes | Yes |
-| Remote HF Hub / S3 / Parquet ingestion & Slurm multi-node | **No (local `.txt`/`.jsonl`)** | **Yes** | **Yes** | **Yes (Parquet/S3)** |
-| ML classifier scoring (FineWeb-Edu classifier / fastText LID) | **No** | **Yes** | **Yes** | Via Python UDF |
-
-**Where `combu-corpus` shines**: Local, reproducible Japanese+English+Code raw-text curation emitting standard JSONL splits with single-binary simplicity, low RAM, and 95–213 MiB/s throughput.
-**Where existing stacks remain complementary**: Remote Parquet/S3 ingestion, distributed multi-node cluster orchestration (`datatrove`), and neural quality-classifier scoring (`transformers` / `datasets`).
+| Verification Check | Result |
+|---|---|
+| **True NFKC-decomposing CJK Compatibility Kanji (`--norm safe`)** | **20 / 20 (100%) preserved** (`U+F900..U+FA2B`); fullwidth ASCII, halfwidth kana & zero-width/BOM folded |
+| **Independent Brute-Force Decontam Parity (1,500 raw unfiltered docs + 200 leaks)** | **200 / 200 TP, 0 FN, 0 FP** (`exact_parity_with_bruteforce_ref: true`) + short `<n` exact match caught |
+| **EN ID-Tracked OPH-64 Jaccard Sweep (`J = 0.57 .. 0.94`)** | `0%` (J=0.57) → `3%` (0.65) → `26%` (0.73) → `50%` (0.77) → `85%` (0.82) → `97%` (0.86) → **`100%`** (0.90/0.94) |
+| **JA ID-Tracked OPH-64 Jaccard Sweep (`J = 0.52 .. 0.93`)** | `0%` (J=0.52) → `1%` (0.58) → `6%` (0.67) → `22%` (0.72) → `58%` (0.77) → `81%` (0.82) → **`99%`** (0.87) → **`100%`** (0.93) |
+| **Full-Document Long-Text Coverage (> 2,600 chars tail edit)** | **50 / 50 (100%)** tail edits detected; major second-half rewrites past 1,500 chars are NOT falsely collapsed |
+| **Multi-Thread Determinism (`1T` vs `16T`) & Train/Val Split** | **Bit-exact SHA-256** on both `train.jsonl` and `val.jsonl`; **0** canonical train/val overlap |

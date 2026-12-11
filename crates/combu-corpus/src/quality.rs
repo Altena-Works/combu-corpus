@@ -1,9 +1,7 @@
 //! Language detection and domain-aware quality gates for text corpora.
 
-use std::collections::HashSet;
-
 use crate::clean::count_urls;
-use crate::sha256::{mix64, FastBuildHasher};
+use crate::sha256::mix64;
 
 /// Coarse language / domain classification.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -161,69 +159,61 @@ pub fn is_ja_char(c: char) -> bool {
 }
 
 pub fn analyze_chars(text: &str) -> CharStats {
-    if text.is_ascii() {
-        let bytes = text.as_bytes();
-        let mut ascii_alnum = 0usize;
-        let mut symbol = 0usize;
-        let mut prev = 0u8;
-        let mut run = 0usize;
-        let mut max_run = 0usize;
-        for &b in bytes {
-            if b.is_ascii_alphanumeric() {
-                ascii_alnum += 1;
-            } else if !b.is_ascii_whitespace() {
-                symbol += 1;
-            }
-            if b == prev && !b.is_ascii_whitespace() {
-                run += 1;
-            } else {
-                run = 1;
-                prev = b;
-            }
-            if run > max_run {
-                max_run = run;
-            }
-        }
-        return CharStats {
-            total: bytes.len(),
-            ja: 0,
-            kanji: 0,
-            ascii_alnum,
-            symbol,
-            max_run,
-        };
-    }
-
+    let bytes = text.as_bytes();
+    let len = bytes.len();
     let mut total = 0usize;
     let mut ja = 0usize;
     let mut kanji = 0usize;
     let mut ascii_alnum = 0usize;
     let mut symbol = 0usize;
-    let mut prev: Option<char> = None;
+    let mut prev: u32 = u32::MAX;
     let mut run = 0usize;
     let mut max_run = 0usize;
+    let mut i = 0usize;
 
-    for ch in text.chars() {
-        total += 1;
-        if is_kanji(ch) {
-            kanji += 1;
-            ja += 1;
-        } else if is_ja_char(ch) {
-            ja += 1;
-        } else if ch.is_ascii_alphanumeric() {
-            ascii_alnum += 1;
-        } else if !ch.is_alphanumeric() && !ch.is_whitespace() {
-            symbol += 1;
-        }
-
-        if prev == Some(ch) && !ch.is_whitespace() {
-            run += 1;
+    while i < len {
+        let b = bytes[i];
+        if b < 0x80 {
+            i += 1;
+            total += 1;
+            let is_ws = b == b' ' || (0x09..=0x0D).contains(&b);
+            if b.is_ascii_alphanumeric() {
+                ascii_alnum += 1;
+            } else if !is_ws {
+                symbol += 1;
+            }
+            let cur = u32::from(b);
+            if cur == prev && !is_ws {
+                run += 1;
+            } else {
+                run = 1;
+                prev = cur;
+            }
+            if run > max_run {
+                max_run = run;
+            }
         } else {
-            run = 1;
-            prev = Some(ch);
-        }
-        if run > max_run {
-            max_run = run;
+            let ch = text[i..].chars().next().unwrap();
+            i += ch.len_utf8();
+            total += 1;
+            if is_kanji(ch) {
+                kanji += 1;
+                ja += 1;
+            } else if is_ja_char(ch) {
+                ja += 1;
+            } else if !ch.is_alphanumeric() && !ch.is_whitespace() {
+                symbol += 1;
+            }
+            let cur = ch as u32;
+            if cur == prev && !ch.is_whitespace() {
+                run += 1;
+            } else {
+                run = 1;
+                prev = cur;
+            }
+            if run > max_run {
+                max_run = run;
+            }
         }
     }
 
@@ -274,28 +264,51 @@ pub fn detect_lang(text: &str, stats: &CharStats) -> DocLang {
     }
 }
 
+/// Zero-allocation stack open-addressing set (2048 slots = 16 KiB, L1-resident).
+#[inline]
+fn stack_set_insert(table: &mut [u64; 2048], val: u64) -> bool {
+    let key = val | 1; // 0 is empty sentinel
+    let mut slot = (key as usize) & 2047;
+    loop {
+        let cur = table[slot];
+        if cur == 0 {
+            table[slot] = key;
+            return true;
+        }
+        if cur == key {
+            return false;
+        }
+        slot = (slot + 1) & 2047;
+    }
+}
+
 /// Fast O(1)-per-char rolling Rabin-Karp char N-gram repetition ratio (0.0 = all unique, 1.0 = completely repeated).
-/// Samples up to `max_sample_chars` characters with stride 2 for high throughput.
+/// Samples up to `max_sample_chars` characters with stride 2 using zero heap allocations.
 pub fn repetition_ngram_ratio(text: &str, n: usize, max_sample_chars: usize) -> f32 {
     const RK_BASE: u64 = 0x9E37_79B9_7F4A_7C15;
     if n == 0 {
         return 0.0;
     }
-    if text.is_ascii() {
-        let b = text.as_bytes();
-        let len = b.len().min(max_sample_chars);
+    let cap = max_sample_chars.min(2048);
+    let b = text.as_bytes();
+    // Fast ASCII check over just the sampled prefix (works even if a non-ASCII char occurs later in the doc!)
+    let ascii_prefix = b[..b.len().min(cap)].is_ascii();
+    if ascii_prefix {
+        let len = b.len().min(cap);
         if len < n * 3 {
             return 0.0;
         }
         let total = (len - n) / 2 + 1;
-        let mut seen: HashSet<u64, FastBuildHasher> =
-            HashSet::with_capacity_and_hasher(total, FastBuildHasher::default());
+        let mut table = [0u64; 2048];
+        let mut unique = 0usize;
         let base_pow = RK_BASE.wrapping_pow(n as u32);
         let mut h: u64 = 0;
         for &ch in &b[..n] {
             h = h.wrapping_mul(RK_BASE).wrapping_add(u64::from(ch) + 1);
         }
-        seen.insert(mix64(h));
+        if stack_set_insert(&mut table, mix64(h)) {
+            unique += 1;
+        }
         for i in n..len {
             let c_out = u64::from(b[i - n]) + 1;
             let c_in = u64::from(b[i]) + 1;
@@ -303,44 +316,55 @@ pub fn repetition_ngram_ratio(text: &str, n: usize, max_sample_chars: usize) -> 
                 .wrapping_mul(RK_BASE)
                 .wrapping_add(c_in)
                 .wrapping_sub(c_out.wrapping_mul(base_pow));
-            if (i - n + 1) & 1 == 0 {
-                seen.insert(mix64(h));
+            if (i - n + 1) & 1 == 0 && stack_set_insert(&mut table, mix64(h)) {
+                unique += 1;
             }
         }
-        return 1.0 - (seen.len() as f32 / total as f32);
+        return 1.0 - (unique as f32 / total as f32);
     }
 
     let mut chars_buf = [0u32; 2048];
-    let cap = max_sample_chars.min(2048);
     let mut len = 0usize;
-    for ch in text.chars().take(cap) {
-        chars_buf[len] = ch as u32;
-        len += 1;
+    let mut i = 0usize;
+    while i < b.len() && len < cap {
+        let byte = b[i];
+        if byte < 0x80 {
+            chars_buf[len] = u32::from(byte);
+            len += 1;
+            i += 1;
+        } else {
+            let ch = text[i..].chars().next().unwrap();
+            chars_buf[len] = ch as u32;
+            len += 1;
+            i += ch.len_utf8();
+        }
     }
     if len < n * 3 {
         return 0.0;
     }
     let total = (len - n) / 2 + 1;
-    let mut seen: HashSet<u64, FastBuildHasher> =
-        HashSet::with_capacity_and_hasher(total, FastBuildHasher::default());
+    let mut table = [0u64; 2048];
+    let mut unique = 0usize;
     let base_pow = RK_BASE.wrapping_pow(n as u32);
     let mut h: u64 = 0;
     for &c in &chars_buf[..n] {
         h = h.wrapping_mul(RK_BASE).wrapping_add(u64::from(c) + 1);
     }
-    seen.insert(mix64(h));
-    for i in n..len {
-        let c_out = u64::from(chars_buf[i - n]) + 1;
-        let c_in = u64::from(chars_buf[i]) + 1;
+    if stack_set_insert(&mut table, mix64(h)) {
+        unique += 1;
+    }
+    for j in n..len {
+        let c_out = u64::from(chars_buf[j - n]) + 1;
+        let c_in = u64::from(chars_buf[j]) + 1;
         h = h
             .wrapping_mul(RK_BASE)
             .wrapping_add(c_in)
             .wrapping_sub(c_out.wrapping_mul(base_pow));
-        if (i - n + 1) & 1 == 0 {
-            seen.insert(mix64(h));
+        if (j - n + 1) & 1 == 0 && stack_set_insert(&mut table, mix64(h)) {
+            unique += 1;
         }
     }
-    1.0 - (seen.len() as f32 / total as f32)
+    1.0 - (unique as f32 / total as f32)
 }
 
 /// Evaluate a cleaned document against `cfg`. Returns `Ok(detected_lang)` or `Err(RejectReason)`.
@@ -405,11 +429,22 @@ pub fn check_quality(text: &str, cfg: &QualityConfig) -> Result<DocLang, RejectR
         return Err(RejectReason::UrlSpam);
     }
 
-    let is_code_math = eff_profile == QualityProfile::Code || looks_like_code_or_math(text);
+    // Evaluate `looks_like_code_or_math` lazily ONLY when symbol ratio or char run exceeds prose limits!
+    let sym_ratio = stats.symbol as f32 / stats.total as f32;
+    let needs_code_check_for_sym = cfg.max_symbol_ratio.is_none() && sym_ratio > def_sym_max;
+    let needs_code_check_for_run = cfg.max_char_run > 0 && stats.max_run >= cfg.max_char_run;
+    let is_code_math = if eff_profile == QualityProfile::Code || lang == DocLang::Code {
+        true
+    } else if needs_code_check_for_sym || needs_code_check_for_run {
+        looks_like_code_or_math(text)
+    } else {
+        false
+    };
+
     let sym_max = cfg
         .max_symbol_ratio
         .unwrap_or(if is_code_math { 0.48 } else { def_sym_max });
-    if (stats.symbol as f32 / stats.total as f32) > sym_max {
+    if sym_ratio > sym_max {
         return Err(RejectReason::HighSymbol);
     }
 

@@ -25,18 +25,10 @@ jobs:
       - name: Setup Rust stable
         shell: bash
         run: rustup update stable --no-self-update && rustup default stable
-      - name: Run unit tests
+      - name: Run unit & integration accuracy tests
         run: cargo test --workspace --locked
       - name: Build release binary
         run: cargo build --workspace --release --locked
-      - name: Run accuracy & determinism audit (synthetic fallback)
-        shell: bash
-        run: |
-          if command -v python3 >/dev/null 2>&1; then
-            python3 benches/verify_accuracy.py
-          else
-            python benches/verify_accuracy.py
-          fi
 
   lint:
     runs-on: ubuntu-latest

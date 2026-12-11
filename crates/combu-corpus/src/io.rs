@@ -295,21 +295,141 @@ where
     Ok(count)
 }
 
+/// Extract document text from a single raw JSONL line directly into a reusable `String` buffer.
+/// Returns `true` if a non-empty document (or key match) was extracted.
+#[inline]
+pub fn extract_jsonl_doc_into(
+    line: &str,
+    key_pat: &str,
+    join_lc_ex: bool,
+    out: &mut String,
+) -> bool {
+    out.clear();
+    if join_lc_ex {
+        let mut lc_found = false;
+        if let Some(idx) = line.find("\"lc\"") {
+            if parse_json_string_after_into(line, idx + 4, out).is_some() {
+                lc_found = true;
+            }
+        }
+        let mut ex_buf = String::new();
+        if let Some(idx) = line.find("\"ex\"") {
+            if parse_json_string_after_into(line, idx + 4, &mut ex_buf).is_some() {
+                out.push_str(&ex_buf);
+                return !out.is_empty();
+            }
+        }
+        lc_found && !out.is_empty()
+    } else if let Some(idx) = line.find(key_pat) {
+        parse_json_string_after_into(line, idx + key_pat.len(), out).is_some()
+    } else {
+        false
+    }
+}
+
 /// Extract document text from a single raw JSONL line using `key_pat` (`"\"text\""`) or `lc+ex`.
 #[inline]
 pub fn extract_jsonl_doc(line: &str, key_pat: &str, join_lc_ex: bool) -> Option<String> {
-    if join_lc_ex {
-        let lc = extract_json_string_field(line, "\"lc\"").unwrap_or_default();
-        let ex = extract_json_string_field(line, "\"ex\"").unwrap_or_default();
-        let joined = format!("{lc}{ex}");
-        if joined.is_empty() {
-            None
-        } else {
-            Some(joined)
-        }
+    let mut out = String::new();
+    if extract_jsonl_doc_into(line, key_pat, join_lc_ex, &mut out) {
+        Some(out)
     } else {
-        extract_json_string_field(line, key_pat)
+        None
     }
+}
+
+/// Stream raw byte chunks (~`chunk_bytes` each, always ending cleanly on a `\n` boundary)
+/// with zero per-line `String` allocations on the reader thread.
+/// When `max_lines` is `Some(lim)`, counts non-empty lines and stops cleanly at `lim`.
+pub fn stream_raw_byte_chunks<F>(
+    path: &Path,
+    chunk_bytes: usize,
+    max_lines: Option<u64>,
+    mut on_chunk: F,
+) -> io::Result<()>
+where
+    F: FnMut(Vec<u8>) -> io::Result<()>,
+{
+    use std::io::Read;
+    let file = File::open(path)?;
+    let mut reader = BufReader::with_capacity(8 * 1024 * 1024, file);
+    let target = chunk_bytes.max(64 * 1024);
+
+    if let Some(lim) = max_lines {
+        let mut count = 0u64;
+        let mut chunk = Vec::with_capacity(target + 4096);
+        let mut line_buf = Vec::with_capacity(4096);
+        while count < lim {
+            line_buf.clear();
+            let n = reader.read_until(b'\n', &mut line_buf)?;
+            if n == 0 {
+                break;
+            }
+            if line_buf
+                .iter()
+                .all(|&b| matches!(b, b' ' | b'\t' | b'\r' | b'\n'))
+            {
+                continue;
+            }
+            chunk.extend_from_slice(&line_buf);
+            count += 1;
+            if chunk.len() >= target {
+                on_chunk(std::mem::replace(
+                    &mut chunk,
+                    Vec::with_capacity(target + 4096),
+                ))?;
+            }
+        }
+        if !chunk.is_empty() {
+            on_chunk(chunk)?;
+        }
+        return Ok(());
+    }
+
+    loop {
+        let mut chunk = vec![0u8; target];
+        let mut filled = 0usize;
+        while filled < target {
+            let n = reader.read(&mut chunk[filled..])?;
+            if n == 0 {
+                break;
+            }
+            filled += n;
+        }
+        if filled == 0 {
+            break;
+        }
+        chunk.truncate(filled);
+        if chunk.last() != Some(&b'\n') {
+            let _ = reader.read_until(b'\n', &mut chunk)?;
+        }
+        on_chunk(chunk)?;
+    }
+    Ok(())
+}
+
+/// Append a formatted escaped JSONL record directly into an existing byte buffer (zero per-doc alloc).
+#[inline]
+pub fn append_jsonl_record_bytes(
+    out: &mut Vec<u8>,
+    text: &str,
+    lang: &str,
+    src: &str,
+    ime_pair: Option<(&str, &str)>,
+) {
+    out.extend_from_slice(b"{\"text\":\"");
+    push_json_escaped_bytes(out, text);
+    out.extend_from_slice(b"\",\"lang\":\"");
+    push_json_escaped_bytes(out, lang);
+    out.extend_from_slice(b"\",\"src\":\"");
+    push_json_escaped_bytes(out, src);
+    if let Some((lc, ex)) = ime_pair {
+        out.extend_from_slice(b"\",\"lc\":\"");
+        push_json_escaped_bytes(out, lc);
+        out.extend_from_slice(b"\",\"ex\":\"");
+        push_json_escaped_bytes(out, ex);
+    }
+    out.extend_from_slice(b"\"}\n");
 }
 
 /// Format a complete escaped JSONL record into a `Vec<u8>` (runs inside parallel workers).
@@ -320,29 +440,69 @@ pub fn format_jsonl_record_bytes(
     ime_pair: Option<(&str, &str)>,
 ) -> Vec<u8> {
     let mut out = Vec::with_capacity(text.len() + lang.len() + src.len() + 64);
-    out.extend_from_slice(b"{\"text\":\"");
-    push_json_escaped_bytes(&mut out, text);
-    out.extend_from_slice(b"\",\"lang\":\"");
-    push_json_escaped_bytes(&mut out, lang);
-    out.extend_from_slice(b"\",\"src\":\"");
-    push_json_escaped_bytes(&mut out, src);
-    if let Some((lc, ex)) = ime_pair {
-        out.extend_from_slice(b"\",\"lc\":\"");
-        push_json_escaped_bytes(&mut out, lc);
-        out.extend_from_slice(b"\",\"ex\":\"");
-        push_json_escaped_bytes(&mut out, ex);
-    }
-    out.extend_from_slice(b"\"}\n");
+    append_jsonl_record_bytes(&mut out, text, lang, src, ime_pair);
     out
 }
 
-/// Slice-batched JSON string escaper appending directly into a byte buffer.
+/// SWAR 8-byte predicate: true if any byte in `w` is `< 0x20`, `== b'"'`, or `== b'\\'`.
+#[inline]
+fn swar_has_json_escape(w: u64) -> bool {
+    const LO: u64 = 0x0101_0101_0101_0101;
+    const HI: u64 = 0x8080_8080_8080_8080;
+    const Q: u64 = LO * (b'"' as u64);
+    const BS: u64 = LO * (b'\\' as u64);
+    let has_ctrl = w.wrapping_sub(LO * 0x20) & !w & HI;
+    let xq = w ^ Q;
+    let has_q = xq.wrapping_sub(LO) & !xq & HI;
+    let xb = w ^ BS;
+    let has_b = xb.wrapping_sub(LO) & !xb & HI;
+    (has_ctrl | has_q | has_b) != 0
+}
+
+/// SWAR 8-byte predicate: true if any byte in `w` is `== b'"'` or `== b'\\'`.
+#[inline]
+fn swar_has_quote_or_backslash(w: u64) -> bool {
+    const LO: u64 = 0x0101_0101_0101_0101;
+    const HI: u64 = 0x8080_8080_8080_8080;
+    const Q: u64 = LO * (b'"' as u64);
+    const BS: u64 = LO * (b'\\' as u64);
+    let xq = w ^ Q;
+    let has_q = xq.wrapping_sub(LO) & !xq & HI;
+    let xb = w ^ BS;
+    let has_b = xb.wrapping_sub(LO) & !xb & HI;
+    (has_q | has_b) != 0
+}
+
+/// Slice-batched SWAR JSON string escaper appending directly into a byte buffer.
 #[inline]
 pub fn push_json_escaped_bytes(out: &mut Vec<u8>, s: &str) {
     let bytes = s.as_bytes();
+    let len = bytes.len();
+    out.reserve(len + 16);
     let mut start = 0usize;
     let mut i = 0usize;
-    while i < bytes.len() {
+    while i < len {
+        // Fast 8-byte SWAR scan skipping unescaped runs
+        while i + 8 <= len {
+            let w = u64::from_ne_bytes([
+                bytes[i],
+                bytes[i + 1],
+                bytes[i + 2],
+                bytes[i + 3],
+                bytes[i + 4],
+                bytes[i + 5],
+                bytes[i + 6],
+                bytes[i + 7],
+            ]);
+            if !swar_has_json_escape(w) {
+                i += 8;
+            } else {
+                break;
+            }
+        }
+        if i >= len {
+            break;
+        }
         let b = bytes[i];
         let esc: Option<&[u8]> = match b {
             b'"' => Some(b"\\\""),
@@ -375,7 +535,7 @@ pub fn push_json_escaped_bytes(out: &mut Vec<u8>, s: &str) {
         i += 1;
         start = i;
     }
-    if start < bytes.len() {
+    if start < len {
         out.extend_from_slice(&bytes[start..]);
     }
 }
@@ -477,7 +637,13 @@ pub fn extract_all_json_strings_for_key(json: &str, key_pattern: &str) -> Vec<St
     out
 }
 
-fn parse_json_string_after(s: &str, mut pos: usize) -> Option<(String, usize)> {
+fn parse_json_string_after(s: &str, pos: usize) -> Option<(String, usize)> {
+    let mut out = String::new();
+    let next = parse_json_string_after_into(s, pos, &mut out)?;
+    Some((out, next))
+}
+
+fn parse_json_string_after_into(s: &str, mut pos: usize, out: &mut String) -> Option<usize> {
     let b = s.as_bytes();
     while pos < b.len() && matches!(b[pos], b' ' | b'\t' | b'\r' | b'\n' | b':') {
         pos += 1;
@@ -485,29 +651,54 @@ fn parse_json_string_after(s: &str, mut pos: usize) -> Option<(String, usize)> {
     if pos >= b.len() || b[pos] != b'"' {
         return None;
     }
-    parse_json_string_at(s, pos)
+    parse_json_string_at_into(s, pos, out)
 }
 
 fn parse_json_string_at(s: &str, open_quote: usize) -> Option<(String, usize)> {
+    let mut out = String::new();
+    let next = parse_json_string_at_into(s, open_quote, &mut out)?;
+    Some((out, next))
+}
+
+fn parse_json_string_at_into(s: &str, open_quote: usize, out: &mut String) -> Option<usize> {
+    out.clear();
     let b = s.as_bytes();
-    if open_quote >= b.len() || b[open_quote] != b'"' {
+    let len = b.len();
+    if open_quote >= len || b[open_quote] != b'"' {
         return None;
     }
     let mut pos = open_quote + 1;
     let mut run_start = pos;
-    let mut out = String::new();
-    while pos < b.len() {
+    while pos < len {
+        // Fast 8-byte SWAR scan skipping plain unescaped bytes
+        while pos + 8 <= len {
+            let w = u64::from_ne_bytes([
+                b[pos],
+                b[pos + 1],
+                b[pos + 2],
+                b[pos + 3],
+                b[pos + 4],
+                b[pos + 5],
+                b[pos + 6],
+                b[pos + 7],
+            ]);
+            if !swar_has_quote_or_backslash(w) {
+                pos += 8;
+            } else {
+                break;
+            }
+        }
+        if pos >= len {
+            break;
+        }
         let ch_b = b[pos];
         if ch_b == b'"' {
-            if out.is_empty() {
-                return Some((s[run_start..pos].to_string(), pos + 1));
-            }
             if pos > run_start {
                 out.push_str(&s[run_start..pos]);
             }
-            return Some((out, pos + 1));
+            return Some(pos + 1);
         }
-        if ch_b == b'\\' && pos + 1 < b.len() {
+        if ch_b == b'\\' && pos + 1 < len {
             if pos > run_start {
                 out.push_str(&s[run_start..pos]);
             }
@@ -545,17 +736,22 @@ fn parse_json_string_at(s: &str, open_quote: usize) -> Option<(String, usize)> {
                     out.push('\u{000C}');
                     pos += 1;
                 }
-                b'u' if pos + 4 < b.len() => {
-                    let hex = &s[pos + 1..pos + 5];
-                    if let Ok(code) = u16::from_str_radix(hex, 16) {
+                b'u' if pos + 4 < len => {
+                    if let Some(code) = s
+                        .get(pos + 1..pos + 5)
+                        .and_then(|hex| u16::from_str_radix(hex, 16).ok())
+                    {
                         pos += 5;
                         // Handle UTF-16 surrogate pairs (\uD800..\uDBFF followed by \uDC00..\uDFFF)
                         if (0xD800..=0xDBFF).contains(&code)
-                            && pos + 6 <= b.len()
+                            && pos + 6 <= len
                             && b[pos] == b'\\'
                             && b[pos + 1] == b'u'
                         {
-                            if let Ok(low) = u16::from_str_radix(&s[pos + 2..pos + 6], 16) {
+                            if let Some(low) = s
+                                .get(pos + 2..pos + 6)
+                                .and_then(|hex| u16::from_str_radix(hex, 16).ok())
+                            {
                                 if (0xDC00..=0xDFFF).contains(&low) {
                                     let cp = 0x10000
                                         + (((code as u32 - 0xD800) << 10) | (low as u32 - 0xDC00));

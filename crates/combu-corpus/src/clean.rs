@@ -80,6 +80,19 @@ const WIKI_SKIP_PREFIXES: &[&str] = &[
 /// Apply structural cleaning passes to normalized text using zero-copy fast paths when clean.
 pub fn clean_text(input: &str, cfg: &CleanConfig) -> String {
     let mut out = String::with_capacity(input.len());
+    clean_text_into(input, cfg, &mut out);
+    out
+}
+
+/// Apply structural cleaning passes directly into a reusable `String` buffer.
+pub fn clean_text_into(input: &str, cfg: &CleanConfig, out: &mut String) {
+    out.clear();
+    out.reserve(input.len());
+
+    // Single fast scan for `<` or `&` across the whole document so clean docs skip per-line scans.
+    let doc_bytes = input.as_bytes();
+    let doc_has_lt = cfg.strip_html && doc_bytes.contains(&b'<');
+    let doc_has_amp = cfg.strip_html && doc_bytes.contains(&b'&');
 
     for raw_line in input.lines() {
         let base = raw_line.trim();
@@ -93,13 +106,11 @@ pub fn clean_text(input: &str, cfg: &CleanConfig) -> String {
 
         let mut line: Cow<'_, str> = Cow::Borrowed(base);
 
-        if cfg.strip_html {
-            if line.as_bytes().contains(&b'<') {
-                line = Cow::Owned(strip_html_tags(&line));
-            }
-            if line.as_bytes().contains(&b'&') {
-                line = Cow::Owned(decode_html_entities(&line));
-            }
+        if doc_has_lt && line.as_bytes().contains(&b'<') {
+            line = Cow::Owned(strip_html_tags(&line));
+        }
+        if doc_has_amp && line.as_bytes().contains(&b'&') {
+            line = Cow::Owned(decode_html_entities(&line));
         }
 
         if cfg.wiki_clean && line.contains('（') {
@@ -128,8 +139,6 @@ pub fn clean_text(input: &str, cfg: &CleanConfig) -> String {
         }
         out.push_str(trimmed);
     }
-
-    out
 }
 
 fn is_wiki_skip_line(line: &str) -> bool {
@@ -289,26 +298,26 @@ pub fn strip_long_fullwidth_parens(s: &str, min_chars: usize) -> String {
 }
 
 /// Count URL occurrences (`http://`, `https://`, `www.`) in `s` with zero allocations.
+/// Scans for rare anchor bytes (`:` and `.`) instead of frequent `h`/`w` letters.
 pub fn count_urls(s: &str) -> usize {
     let bytes = s.as_bytes();
     let len = bytes.len();
     let mut count = 0usize;
-    let mut i = 0usize;
-    while i + 4 <= len {
+    let mut i = 3usize;
+    while i < len {
         let b = bytes[i];
-        let matched = if b == b'h' || b == b'H' {
-            (i + 8 <= len && bytes[i..i + 8].eq_ignore_ascii_case(b"https://"))
-                || (i + 7 <= len && bytes[i..i + 7].eq_ignore_ascii_case(b"http://"))
-        } else if b == b'w' || b == b'W' {
-            bytes[i..i + 4].eq_ignore_ascii_case(b"www.")
+        let matched = if b == b':' && i + 2 < len && bytes[i + 1] == b'/' && bytes[i + 2] == b'/' {
+            (i >= 4 && bytes[i - 4..i].eq_ignore_ascii_case(b"http"))
+                || (i >= 5 && bytes[i - 5..i].eq_ignore_ascii_case(b"https"))
         } else {
-            false
+            b == b'.' && bytes[i - 3..i].eq_ignore_ascii_case(b"www")
         };
         if matched {
             count += 1;
             while i < len && !bytes[i].is_ascii_whitespace() {
                 i += 1;
             }
+            i += 3;
         } else {
             i += 1;
         }

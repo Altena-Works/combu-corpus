@@ -9,6 +9,7 @@
 //! 6. Exact SHA-256 + Densified OPH-64 MinHash 8-band LSH near-duplicate removal
 //! 7. Deterministic post-dedup Train / Val splitting, optional paragraph grouping, and manifest output
 
+pub mod ccrp;
 pub mod clean;
 pub mod decontam;
 pub mod dedup;
@@ -25,15 +26,17 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Instant;
 
-use crate::clean::{clean_text, CleanConfig};
+use crate::clean::{clean_text, clean_text_into, CleanConfig};
 use crate::decontam::DecontamIndex;
 use crate::dedup::{compute_fingerprint_canonical, DedupOutcome, Deduplicator, NearSig};
 use crate::io::{
-    collect_input_files, extract_jsonl_doc, format_jsonl_record_bytes,
-    split_ja_sentences_with_context, stream_documents, stream_raw_jsonl_batches,
-    write_json_escaped, write_jsonl_record, TxtSplitMode,
+    append_jsonl_record_bytes, collect_input_files, extract_jsonl_doc, extract_jsonl_doc_into,
+    format_jsonl_record_bytes, split_ja_sentences_with_context, stream_documents,
+    stream_raw_byte_chunks, write_json_escaped, write_jsonl_record, TxtSplitMode,
 };
-use crate::normalize::{canonical_for_match, normalize_text, NormMode};
+use crate::normalize::{
+    canonical_for_match, canonical_for_match_into, normalize_text, normalize_text_into, NormMode,
+};
 use crate::quality::{analyze_chars, check_quality, detect_lang, QualityConfig};
 use crate::split::is_val_doc;
 
@@ -396,76 +399,345 @@ pub fn run_clean_pipeline(cfg: &PipelineConfig) -> std::io::Result<PipelineRepor
             .map(|e| matches!(e.to_ascii_lowercase().as_str(), "jsonl" | "ndjson"))
             .unwrap_or(false);
 
-        if is_jsonl && n_threads > 1 {
-            // Fast parallel JSONL path: overlap disk reading on a producer thread while
-            // workers parse JSON, normalize, clean, quality-check, decontam, hash, and
-            // pre-format output JSONL bytes in parallel.
+        if is_jsonl && n_threads > 1 && cfg.group_chars.is_none() {
+            // Persistent worker pool + raw byte chunk streaming (zero per-batch thread spawning,
+            // zero per-line String allocation on reader thread, packed output bytes per chunk).
             let remaining = cfg
                 .max_input_docs
                 .map(|lim| lim.saturating_sub(report.raw_docs));
             if remaining == Some(0) {
                 break 'files;
             }
-            let (tx, rx) = std::sync::mpsc::sync_channel::<std::io::Result<Vec<String>>>(3);
-            let reader_path = path.clone();
-            let reader_handle = thread::spawn(move || {
-                let res = stream_raw_jsonl_batches(&reader_path, PAR_BATCH_SIZE, remaining, |b| {
-                    let _ = tx.send(Ok(b));
-                    Ok(())
-                });
-                if let Err(e) = res {
-                    let _ = tx.send(Err(e));
-                }
-            });
+
+            #[allow(clippy::large_enum_variant)]
+            enum PackedUnit {
+                Dropped(&'static str),
+                Ready {
+                    byte_start: u32,
+                    byte_len: u32,
+                    n_chars: u64,
+                    lang: &'static str,
+                    sha_prefix: [u8; 16],
+                    near_sig: NearSig,
+                },
+            }
+
+            struct ChunkOut {
+                raw_parsed: u64,
+                units: Vec<PackedUnit>,
+                out_bytes: Vec<u8>,
+            }
+
+            let (work_tx, work_rx) = std::sync::mpsc::sync_channel::<(u64, Vec<u8>)>(n_threads * 2);
+            let (res_tx, res_rx) = std::sync::mpsc::sync_channel::<(u64, ChunkOut)>(n_threads * 2);
+            let (w_tx, w_rx) = std::sync::mpsc::sync_channel::<(bool, Vec<u8>)>(8);
+            let work_rx = std::sync::Arc::new(std::sync::Mutex::new(work_rx));
+            let mut reader_err: Option<std::io::Error> = None;
+            let mut writer_err: Option<std::io::Error> = None;
 
             let key_pat_ref = &key_pat;
             let src_name_ref = &src_name;
             let dec_ref = &decontam;
-            for batch_res in rx {
-                let batch = batch_res?;
-                let per_t = batch.len().div_ceil(n_threads);
-                let chunks: Vec<(u64, Vec<Vec<UnitResult>>)> = thread::scope(|s| {
-                    let mut handles = Vec::with_capacity(n_threads);
-                    for chunk in batch.chunks(per_t) {
-                        handles.push(s.spawn(move || {
-                            let mut parsed = 0u64;
-                            let mut local = Vec::with_capacity(chunk.len());
-                            for raw_line in chunk {
-                                if let Some(doc) =
-                                    extract_jsonl_doc(raw_line, key_pat_ref, cfg.join_lc_ex)
-                                {
-                                    parsed += 1;
-                                    local.push(process_raw_doc(&doc, src_name_ref, cfg, dec_ref));
+
+            let mut local_drops: BTreeMap<&'static str, u64> = BTreeMap::new();
+            let mut local_langs: BTreeMap<&'static str, u64> = BTreeMap::new();
+
+            thread::scope(|s| {
+                // 1. Producer thread: streams 1 MiB newline-aligned raw byte chunks.
+                let r_err = &mut reader_err;
+                let reader_path = path.clone();
+                s.spawn(move || {
+                    let mut seq = 0u64;
+                    let r = stream_raw_byte_chunks(&reader_path, 1024 * 1024, remaining, |chunk| {
+                        if work_tx.send((seq, chunk)).is_err() {
+                            return Err(std::io::Error::new(
+                                std::io::ErrorKind::BrokenPipe,
+                                "worker pool disconnected",
+                            ));
+                        }
+                        seq += 1;
+                        Ok(())
+                    });
+                    if let Err(e) = r {
+                        if e.kind() != std::io::ErrorKind::BrokenPipe {
+                            *r_err = Some(e);
+                        }
+                    }
+                    drop(work_tx);
+                });
+
+                // 2. Dedicated background writer thread: overlaps disk writes with worker compute & dedup.
+                let w_err = &mut writer_err;
+                let f_train_ref = &mut f_train;
+                let f_val_ref = &mut f_val;
+                s.spawn(move || {
+                    for (is_val, buf) in w_rx {
+                        if w_err.is_some() {
+                            continue;
+                        }
+                        let res = if is_val {
+                            f_val_ref.write_all(&buf)
+                        } else {
+                            f_train_ref.write_all(&buf)
+                        };
+                        if let Err(e) = res {
+                            *w_err = Some(e);
+                        }
+                    }
+                });
+
+                // 3. Persistent worker pool: spawned ONCE, reuses per-worker scratch buffers until EOF.
+                for _ in 0..n_threads {
+                    let rx_clone = std::sync::Arc::clone(&work_rx);
+                    let tx_clone = res_tx.clone();
+                    s.spawn(move || {
+                        let mut doc_buf = String::with_capacity(16 * 1024);
+                        let mut norm_buf = String::with_capacity(16 * 1024);
+                        let mut clean_buf = String::with_capacity(16 * 1024);
+                        let mut canon_buf = String::with_capacity(16 * 1024);
+                        loop {
+                            let item = {
+                                let guard = rx_clone.lock().expect("work queue poisoned");
+                                guard.recv()
+                            };
+                            let Ok((seq, chunk)) = item else {
+                                break;
+                            };
+                            let mut raw_parsed = 0u64;
+                            let mut units = Vec::with_capacity(1024);
+                            let mut out_bytes = Vec::with_capacity(chunk.len());
+
+                            for raw_line_bytes in chunk.split(|&b| b == b'\n') {
+                                let trimmed_bytes =
+                                    raw_line_bytes.strip_suffix(b"\r").unwrap_or(raw_line_bytes);
+                                if trimmed_bytes.is_empty() {
+                                    continue;
+                                }
+                                let line_cow = String::from_utf8_lossy(trimmed_bytes);
+                                let line = line_cow.trim();
+                                if line.is_empty() {
+                                    continue;
+                                }
+                                if !extract_jsonl_doc_into(
+                                    line,
+                                    key_pat_ref,
+                                    cfg.join_lc_ex,
+                                    &mut doc_buf,
+                                ) {
+                                    continue;
+                                }
+                                raw_parsed += 1;
+
+                                normalize_text_into(&doc_buf, cfg.norm_mode, &mut norm_buf);
+                                clean_text_into(&norm_buf, &cfg.clean, &mut clean_buf);
+                                if clean_buf.is_empty() {
+                                    units.push(PackedUnit::Dropped("empty"));
+                                    continue;
+                                }
+                                if let Some(lc_len) = cfg.split_sentences_lc {
+                                    for (lc, body) in
+                                        split_ja_sentences_with_context(&clean_buf, lc_len)
+                                    {
+                                        let lang = match check_quality(&body, &cfg.quality) {
+                                            Ok(l) => l,
+                                            Err(reason) => {
+                                                units.push(PackedUnit::Dropped(reason.as_str()));
+                                                continue;
+                                            }
+                                        };
+                                        let full_text = if lc.is_empty() {
+                                            body.clone()
+                                        } else {
+                                            format!("{lc}{body}")
+                                        };
+                                        canonical_for_match_into(&full_text, &mut canon_buf);
+                                        if dec_ref.is_contaminated_canonical(&canon_buf) {
+                                            units.push(PackedUnit::Dropped("decontam_excluded"));
+                                            continue;
+                                        }
+                                        let (sha_prefix, near_sig) = compute_fingerprint_canonical(
+                                            &canon_buf,
+                                            cfg.enable_near_dedup,
+                                        );
+                                        let n_chars = if full_text.is_ascii() {
+                                            full_text.len() as u64
+                                        } else {
+                                            full_text.chars().count() as u64
+                                        };
+                                        let lang_str = lang.as_str();
+                                        let start = out_bytes.len() as u32;
+                                        append_jsonl_record_bytes(
+                                            &mut out_bytes,
+                                            &full_text,
+                                            lang_str,
+                                            src_name_ref,
+                                            Some((lc.as_str(), body.as_str())),
+                                        );
+                                        let len = out_bytes.len() as u32 - start;
+                                        units.push(PackedUnit::Ready {
+                                            byte_start: start,
+                                            byte_len: len,
+                                            n_chars,
+                                            lang: lang_str,
+                                            sha_prefix,
+                                            near_sig,
+                                        });
+                                    }
+                                } else {
+                                    let lang = match check_quality(&clean_buf, &cfg.quality) {
+                                        Ok(l) => l,
+                                        Err(reason) => {
+                                            units.push(PackedUnit::Dropped(reason.as_str()));
+                                            continue;
+                                        }
+                                    };
+                                    canonical_for_match_into(&clean_buf, &mut canon_buf);
+                                    if dec_ref.is_contaminated_canonical(&canon_buf) {
+                                        units.push(PackedUnit::Dropped("decontam_excluded"));
+                                        continue;
+                                    }
+                                    let (sha_prefix, near_sig) = compute_fingerprint_canonical(
+                                        &canon_buf,
+                                        cfg.enable_near_dedup,
+                                    );
+                                    let n_chars = if clean_buf.is_ascii() {
+                                        clean_buf.len() as u64
+                                    } else {
+                                        clean_buf.chars().count() as u64
+                                    };
+                                    let lang_str = lang.as_str();
+                                    let start = out_bytes.len() as u32;
+                                    append_jsonl_record_bytes(
+                                        &mut out_bytes,
+                                        &clean_buf,
+                                        lang_str,
+                                        src_name_ref,
+                                        None,
+                                    );
+                                    let len = out_bytes.len() as u32 - start;
+                                    units.push(PackedUnit::Ready {
+                                        byte_start: start,
+                                        byte_len: len,
+                                        n_chars,
+                                        lang: lang_str,
+                                        sha_prefix,
+                                        near_sig,
+                                    });
                                 }
                             }
-                            (parsed, local)
-                        }));
-                    }
-                    handles
-                        .into_iter()
-                        .map(|h| h.join().expect("worker thread panicked"))
-                        .collect()
-                });
-                for (parsed, chunk_res) in chunks {
-                    report.raw_docs += parsed;
-                    for units in chunk_res {
-                        emit_units(
-                            units,
-                            &src_name,
-                            &mut dedup,
-                            &mut group_buf,
-                            &mut group_chars_acc,
-                            &mut group_last_sha,
-                            &mut group_last_lang,
-                            &mut group_last_src,
-                            &mut f_train,
-                            &mut f_val,
-                            &mut report,
-                        )?;
+
+                            let _ = tx_clone.send((
+                                seq,
+                                ChunkOut {
+                                    raw_parsed,
+                                    units,
+                                    out_bytes,
+                                },
+                            ));
+                        }
+                    });
+                }
+                drop(work_rx);
+                drop(res_tx);
+
+                // 4. Collector (main thread): reorder by `seq`, deduplicate & pack 2 MiB output slabs for writer.
+                let mut pending: BTreeMap<u64, ChunkOut> = BTreeMap::new();
+                let mut next_seq = 0u64;
+                const WRITE_SLAB: usize = 2 * 1024 * 1024;
+                let mut train_slab = Vec::with_capacity(WRITE_SLAB + 65536);
+                let mut val_slab = Vec::with_capacity(256 * 1024);
+
+                for (seq, chunk_out) in res_rx {
+                    pending.insert(seq, chunk_out);
+                    while let Some(co) = pending.remove(&next_seq) {
+                        next_seq += 1;
+                        report.raw_docs += co.raw_parsed;
+                        for u in co.units {
+                            match u {
+                                PackedUnit::Dropped("empty") => {
+                                    *local_drops.entry("empty").or_insert(0) += 1;
+                                }
+                                PackedUnit::Dropped(reason) => {
+                                    report.candidate_units += 1;
+                                    *local_drops.entry(reason).or_insert(0) += 1;
+                                }
+                                PackedUnit::Ready {
+                                    byte_start,
+                                    byte_len,
+                                    n_chars,
+                                    lang,
+                                    sha_prefix,
+                                    near_sig,
+                                } => {
+                                    report.candidate_units += 1;
+                                    let sha_prefix = match dedup
+                                        .check_and_insert_precomputed(sha_prefix, near_sig)
+                                    {
+                                        DedupOutcome::Unique { sha256_prefix, .. } => sha256_prefix,
+                                        DedupOutcome::ExactDuplicate => {
+                                            *local_drops.entry("exact_dup").or_insert(0) += 1;
+                                            continue;
+                                        }
+                                        DedupOutcome::NearDuplicate => {
+                                            *local_drops.entry("near_dup").or_insert(0) += 1;
+                                            continue;
+                                        }
+                                    };
+                                    *local_langs.entry(lang).or_insert(0) += 1;
+                                    let slice = &co.out_bytes
+                                        [byte_start as usize..(byte_start + byte_len) as usize];
+                                    if is_val_doc(
+                                        &sha_prefix,
+                                        cfg.val_ratio,
+                                        report.val_docs,
+                                        cfg.max_val_docs,
+                                    ) {
+                                        report.val_docs += 1;
+                                        report.val_chars += n_chars;
+                                        val_slab.extend_from_slice(slice);
+                                        if val_slab.len() >= 256 * 1024 {
+                                            let full = std::mem::replace(
+                                                &mut val_slab,
+                                                Vec::with_capacity(256 * 1024),
+                                            );
+                                            let _ = w_tx.send((true, full));
+                                        }
+                                    } else {
+                                        report.train_docs += 1;
+                                        report.train_chars += n_chars;
+                                        train_slab.extend_from_slice(slice);
+                                        if train_slab.len() >= WRITE_SLAB {
+                                            let full = std::mem::replace(
+                                                &mut train_slab,
+                                                Vec::with_capacity(WRITE_SLAB + 65536),
+                                            );
+                                            let _ = w_tx.send((false, full));
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
+                if !train_slab.is_empty() {
+                    let _ = w_tx.send((false, train_slab));
+                }
+                if !val_slab.is_empty() {
+                    let _ = w_tx.send((true, val_slab));
+                }
+                drop(w_tx);
+            });
+
+            for (k, v) in local_drops {
+                *report.drop_reasons.entry(k.to_string()).or_insert(0) += v;
             }
-            let _ = reader_handle.join();
+            for (k, v) in local_langs {
+                *report.lang_counts.entry(k.to_string()).or_insert(0) += v;
+            }
+
+            if let Some(e) = reader_err.or(writer_err) {
+                return Err(e);
+            }
             if let Some(lim) = cfg.max_input_docs {
                 if report.raw_docs >= lim {
                     break 'files;
@@ -735,59 +1007,105 @@ pub fn run_decontam_audit(
             .unwrap_or(false);
 
         if is_jsonl && n_threads > 1 {
-            let (tx, rx) = std::sync::mpsc::sync_channel::<std::io::Result<Vec<String>>>(3);
-            let reader_path = p.clone();
-            let reader_handle = thread::spawn(move || {
-                let res = stream_raw_jsonl_batches(&reader_path, 2048, None, |b| {
-                    let _ = tx.send(Ok(b));
-                    Ok(())
-                });
-                if let Err(e) = res {
-                    let _ = tx.send(Err(e));
-                }
-            });
+            let (work_tx, work_rx) = std::sync::mpsc::sync_channel::<(u64, Vec<u8>)>(n_threads * 2);
+            let work_rx = std::sync::Arc::new(std::sync::Mutex::new(work_rx));
+            let mut reader_err: Option<std::io::Error> = None;
 
             let idx_ref = &idx;
             let key_pat_ref = &key_pat;
-            for batch_res in rx {
-                let batch = batch_res?;
-                let per_t = batch.len().div_ceil(n_threads);
-                let partials: Vec<(u64, u64, Vec<String>)> = thread::scope(|s| {
-                    let mut handles = Vec::with_capacity(n_threads);
-                    for chunk in batch.chunks(per_t) {
-                        handles.push(s.spawn(move || {
-                            let mut sc = 0u64;
-                            let mut ct = 0u64;
-                            let mut loc_samples = Vec::new();
-                            for raw_line in chunk {
-                                if let Some(doc) = extract_jsonl_doc(raw_line, key_pat_ref, false) {
+
+            type AuditSample = (u64, usize, String);
+            let partials: Vec<(u64, u64, Vec<AuditSample>)> = thread::scope(|s| {
+                let r_err = &mut reader_err;
+                let reader_path = p.clone();
+                s.spawn(move || {
+                    let mut seq = 0u64;
+                    let r = stream_raw_byte_chunks(&reader_path, 512 * 1024, None, |chunk| {
+                        if work_tx.send((seq, chunk)).is_err() {
+                            return Err(std::io::Error::new(
+                                std::io::ErrorKind::BrokenPipe,
+                                "audit worker pool disconnected",
+                            ));
+                        }
+                        seq += 1;
+                        Ok(())
+                    });
+                    if let Err(e) = r {
+                        if e.kind() != std::io::ErrorKind::BrokenPipe {
+                            *r_err = Some(e);
+                        }
+                    }
+                    drop(work_tx);
+                });
+
+                let mut handles = Vec::with_capacity(n_threads);
+                for _ in 0..n_threads {
+                    let rx_clone = std::sync::Arc::clone(&work_rx);
+                    handles.push(s.spawn(move || {
+                        let mut sc = 0u64;
+                        let mut ct = 0u64;
+                        let mut loc_samples = Vec::new();
+                        loop {
+                            let item = {
+                                let guard = rx_clone.lock().expect("audit queue poisoned");
+                                guard.recv()
+                            };
+                            let Ok((seq, chunk)) = item else {
+                                break;
+                            };
+                            let mut local_idx = 0usize;
+                            for raw_line_bytes in chunk.split(|&b| b == b'\n') {
+                                let trimmed =
+                                    raw_line_bytes.strip_suffix(b"\r").unwrap_or(raw_line_bytes);
+                                if trimmed.is_empty() {
+                                    continue;
+                                }
+                                let line_cow = String::from_utf8_lossy(trimmed);
+                                let line = line_cow.trim();
+                                if line.is_empty() {
+                                    continue;
+                                }
+                                if let Some(doc) = extract_jsonl_doc(line, key_pat_ref, false) {
                                     sc += 1;
                                     if idx_ref.is_contaminated(&doc) {
                                         ct += 1;
                                         if loc_samples.len() < max_samples {
-                                            loc_samples.push(doc.chars().take(100).collect());
+                                            loc_samples.push((
+                                                seq,
+                                                local_idx,
+                                                doc.chars().take(100).collect(),
+                                            ));
                                         }
                                     }
+                                    local_idx += 1;
                                 }
                             }
-                            (sc, ct, loc_samples)
-                        }));
-                    }
-                    handles
-                        .into_iter()
-                        .map(|h| h.join().expect("audit worker panicked"))
-                        .collect()
-                });
-                for (sc, ct, mut loc_samples) in partials {
-                    docs_scanned += sc;
-                    contaminated_docs += ct;
-                    if samples.len() < max_samples {
-                        let need = max_samples - samples.len();
-                        samples.extend(loc_samples.drain(..loc_samples.len().min(need)));
-                    }
+                        }
+                        (sc, ct, loc_samples)
+                    }));
                 }
+                drop(work_rx);
+                handles
+                    .into_iter()
+                    .map(|h| h.join().expect("audit worker panicked"))
+                    .collect()
+            });
+            if let Some(e) = reader_err {
+                return Err(e);
             }
-            let _ = reader_handle.join();
+            let mut all_samples: Vec<(u64, usize, String)> = Vec::new();
+            for (sc, ct, loc_samples) in partials {
+                docs_scanned += sc;
+                contaminated_docs += ct;
+                all_samples.extend(loc_samples);
+            }
+            all_samples.sort_by_key(|(seq, idx, _)| (*seq, *idx));
+            for (_, _, sample) in all_samples {
+                if samples.len() >= max_samples {
+                    break;
+                }
+                samples.push(sample);
+            }
         } else {
             stream_documents(p, json_field, false, TxtSplitMode::Lines, |doc| {
                 docs_scanned += 1;

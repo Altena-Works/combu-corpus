@@ -13,43 +13,42 @@
   <a href="README.md">English</a> · <strong>日本語</strong>
 </p>
 
-外部クレート依存ゼロ（`std` のみ）の Pure-Rust コーパス前処理・重複排除・ベンチマークデコンタミ・配合パイプラインです。
-生の `.txt` / `.jsonl` から標準的な UTF-8 JSONL（`train.jsonl` / `val.jsonl`）およびマニフェスト（`dataset_manifest.json`）を生成します。
+外部クレート依存ゼロ（`std` のみ）の **Pure-Rust** コーパス前処理・重複排除・ベンチマークデコンタミ・配合パイプラインです。
+生の `.txt` / `.jsonl` から標準的な UTF-8 JSONL（`train.jsonl` / `val.jsonl`）およびマニフェスト（`dataset_manifest.json`）を生成します。既存の PyTorch 学習パイプラインとは、本体に依存を持ち込まない薄型アダプタ（[`wrappers/pytorch/`](wrappers/pytorch/README.md)）で接続できます。
 
-## 既存プロジェクトとの比較ベンチマーク概要
+## Pure-Rust 比較ベンチマーク概要
 
-Windows 11 x64（Ryzen 9 9950X, 16C/32T）上で、実コーパス（FineWeb-Edu EN 10,000 文書 / 45.7 MiB、日本語 Wikipedia 100,000 文書 / 19.9 MiB、AJIMEE-Bench v2）を用いて計測しました。全トラックの詳細・制約・再現手順は **[`docs/BENCHMARKS.md`](docs/BENCHMARKS.md)** を参照してください。
+Python ライブラリやサブプロセス起動オーバーヘッドを完全に排除し、**Pure-Rust インプロセス計測**（`std::time::Instant`、ウォームアップ 1 回後 3 回中央値）でネイティブ Rust クレート（`Polars 0.46` / `MinHash-128` / `aho-corasick 1`）と比較しました。環境: Windows 11 x64（Ryzen 9 9950X, 16C/32T）、実コーパス（FineWeb-Edu EN 50,000 文書 / 234.1 MiB、日本語 Wikipedia 300,000 文書 / 58.0 MiB、AJIMEE-Bench v2）。詳細は **[`docs/BENCHMARKS.md`](docs/BENCHMARKS.md)** を参照してください。
 
-![combu-corpus Comparative Benchmark Suite](docs/assets/corpus_benchmark_suite.svg)
+![combu-corpus Pure-Rust Comparative Benchmark Suite](docs/assets/corpus_benchmark_suite.svg)
 
-| ベンチマーク | `combu-corpus` | `Polars 2.2` | `HF datasets 5.2` | `HF datatrove 0.10` | `datasketch 2.0` |
-|---|---:|---:|---:|---:|---:|
-| **EN FineWeb-Edu**（10k 文書, 45.7 MiB） | **212.9 MiB/s**（RSS 75 MiB, フル） | 94.9 MiB/s（RSS 296 MiB, 完全一致のみ） | 19.3 MiB/s（RSS 227 MiB） | 1.8 MiB/s*（RSS 125 MiB） | — |
-| **JA Wikipedia**（100k 文書, 19.9 MiB） | **94.6 MiB/s**（RSS 53 MiB, +AJIMEE） | 47.3 MiB/s（RSS 187 MiB, 完全一致のみ） | 9.5 MiB/s（RSS 162 MiB） | 7.7 MiB/s*（`kept=2`） | — |
-| **近傍重複排除**（5k + 重複 1k） | **152.3 MiB/s**（1006/1000, RSS 35 MiB, F1 99.9%） | — | — | — | 0.55 MiB/s（910/1000, RSS 102 MiB） |
-| **コールドスタート / サイズ** | **5.0 ms**（584 KiB, 依存 0） | 381 ms | 1,145 ms | 640 ms | — |
-
-> \* `datatrove` はフィルタのみ（重複排除・デコンタミなし）。日本語は外部形態素解析器（SpaCy/Sudachi）なしでは分かち書き前提の Gopher フィルタで 99.998% が棄却されます。`combu-corpus` は標準フルパイプライン（正規化＋清掃＋品質ゲート＋デコンタミ＋SHA-256＋Densified OPH-64 MinHash LSH）での計測値です。
+| トラック（16T Pure-Rust インプロセス計測） | `combu-corpus` | Rust ベースライン比較 | 備考 |
+|---|---:|---:|---|
+| **EN FineWeb-Edu**（50k 文書, 234.1 MiB） | **633.9 MiB/s**（フル） / **884.2 MiB/s**（filter+exact） | 545.0 MiB/s（`Polars 0.46` メモリ展開・完全一致のみ） | filter+exact で **`1.62×` 高速**、フル処理＋デコンタミ＋OPH-128 込みでも上回る |
+| **JA Wikipedia**（300k 文書, 58.0 MiB） | **277.1 MiB/s**（フル+AJIMEE） / **428.1 MiB/s**（filter+exact） | 211.8 MiB/s（`Polars 0.46` 完全一致のみ） | filter+exact で **`2.02×` 高速**、フル処理＋AJIMEE デコンタミ込みでも **`1.31×` 高速** |
+| **近傍重複排除**（5k 基礎 + 1k ID 追跡重複） | **1,410.7 MiB/s**（**`998/1000` = 99.8%**） | 94.1 MiB/s（参照 `MinHash-128` Rust, `996/1000`） | **`MinHash-128` を上回る再現率（99.8% vs 99.6%）で 16T `15.0×` 高速**（1T **`17.3×` 高速**） |
+| **デコンタミ**（10k EN 文書 × 1k〜10k パターン） | **3,945–4,224 MiB/s**（`hits=421`） | 2,773–2,852 MiB/s（`aho-corasick 1`, `hits=421`） | 1k〜10k 項目で **16T `1.38×–1.52×` 高速**（1T `1.83×–1.95×`）・ヒット数完全一致 |
+| **バイナリサイズ / 依存** | **691 KiB**（外部クレート `0`） | 31,521 KiB（`200+` クレート） | `std` のみ単一バイナリ（実行時 SHA-NI ハードウェア加速対応） |
 
 ## 主な機能
 
 1. **決定論的マルチスレッド並列処理（`--threads N`）**
-   - バックグラウンド先行読込＋JSONL パース/エスケープ・正規化・クレンジング・品質ゲート・デコンタミ・指紋計算を全並列化しつつ、`1T` と `16T` で **1 バイト単位まで完全一致** する出力を保証。
+   - 先行読込スレッド＋再利用バッファ付き永続ワーカプール（1 MiB 生バイトチャンク）＋非同期書込スレッドの多段オーバーラップにより、`1T` と `16T` で **1 バイト単位まで完全一致** する出力を保証。
 2. **Unicode 正規化（`--norm raw|safe|compat`）**
-   - `safe`（既定）：全角英数→半角、半角カナ（濁点・半濁点結合含む）→全角カナ、制御文字・ゼロ幅文字・BOM を整理しつつ、**CJK 異体字・互換漢字（`﨑`, `髙` 等）をそのまま保持**。
+   - `safe`（既定）：全角英数→半角、半角カナ（濁点・半濁点結合含む）→全角カナ、制御文字・ゼロ幅文字・BOM を整理しつつ、**NFKC 分解対象の CJK 互換漢字 20/20（`U+F900..U+FA2B` 等）をそのまま保持**。
 3. **ノイズ・構造クレンジング**
-   - 日英ボイラープレート行除去（プライバシーポリシー、Cookie 警告、無断転載禁止等）、HTML タグ・エンティティ復元、Wikipedia 整形（`--wiki-clean`）、URL インライン除去（`--strip-urls`）、メール/IPv4 マスク（`--redact-pii`）。
+   - 日英ボイラープレート行除去、HTML タグ・エンティティ復元、Wikipedia 整形（`--wiki-clean`）、URL インライン除去（`--strip-urls`）、メール/IPv4 マスク（`--redact-pii`）。
 4. **ドメイン別品質ゲート（`--profile`）**
    - `auto` / `general-en` / `general-ja` / `short-ja` / `code`
    - 文字数・日本語比率・記号率（コード/数式シグナル検出時は自動緩和）・連続同一文字・ローリング Rabin-Karp 反復率（8-gram / 6-gram）。
-5. **完全一致 + 近傍重複排除（Exact + Near-Dedup）**
-   - 自前 FIPS 180-4 SHA-256 完全一致排除＋**64-bin Densified One-Permutation MinHash（OPH-64）＋ 8-band LSH**（日本語 2-gram / 英語 4-gram 適応シャイングルにより、日英ともに **F1 99.94%**）。
+5. **完全一致 + 全文近傍重複排除（Exact + Near-Dedup）**
+   - 自前 FIPS 180-4 SHA-256 完全一致排除＋**128-bin Densified One-Permutation MinHash（OPH-128）＋ 8-band LSH**（日本語 2-gram / 英語 4-gram 適応シャイングル・先頭打ち切りなしの全文対象、ID追跡再現率 `99.8%`・基礎文書誤検出 `0.0%`）。
 6. **$O(L)$ Bloom + ローリング Rabin-Karp ベンチマーク・デコンタミネーション**
-   - `.txt` / `.tsv` / `.jsonl` / `.json` の評価データを 32 KiB L1/L2 常駐 Bloom フィルタ＋厳密 N-gram ハッシュ集合に格納し、**387–497 MiB/s・再現率 100.0% / 誤検出 0** で高速除外。
-7. **再現性のある Train/Val 分離・配合・監査**
-   - 重複排除後の SHA-256 に基づく決定論的 `train.jsonl` / `val.jsonl` 分割と `dataset_manifest.json` 出力。
-   - `combu-corpus mix` による決定論的な重み付きマルチドメイン配合。
-   - `combu-corpus decontam-check` によるリーク 0% 監査（混入検出時は終了コード `3`）。
+   - `.txt` / `.tsv` / `.jsonl` / `.json` の評価データを 256 KiB L2 常駐 2-hash Bloom フィルタ＋厳密 N-gram ハッシュ集合に格納。独立ブルートフォースおよび `aho-corasick` との **完全一致（FN 0 / FP 0）** を検証済み。
+7. **Train/Val 分割・重み付きミックス・リーク監査**
+   - ハッシュ決定論的 `train.jsonl` / `val.jsonl` 分割、ドメイン比率指定ミックス（`combu-corpus mix`）、CI 向けリーク監査（`combu-corpus decontam-check`、検出時は終了コード 3）。
+8. **既存 PyTorch との薄型互換ラッパー（`wrappers/pytorch/`）**
+   - 本体（Pure Rust）に Python 依存を持ち込まず、`combu-corpus` バイナリをそのまま `torch.utils.data.IterableDataset` / `DataLoader` へストリーミング供給可能。
 
 ## ビルドと実行
 
@@ -98,5 +97,6 @@ cargo test
 
 - `crates/combu-corpus/`: コアライブラリ（`normalize`, `clean`, `quality`, `dedup`, `decontam`, `split`, `io`, `sha256`）
 - `crates/combu-corpus-cli/`: CLI バイナリ（`combu-corpus`）
-- `benches/`: 比較ベンチマークハーネス（[`benches/README.md`](benches/README.md)）
-- `docs/`: ベンチマークレポート（[`docs/BENCHMARKS.md`](docs/BENCHMARKS.md)）・SVG チャート・生データ JSON
+- `wrappers/pytorch/`: 既存 PyTorch `DataLoader` 向け薄型互換ラッパー（[`wrappers/pytorch/README.md`](wrappers/pytorch/README.md)）
+- `benches/rust-bench/`: Pure-Rust 比較ベンチマーク・精度検証・SVG レンダラ（[`benches/README.md`](benches/README.md)）
+- `docs/`: ベンチマークレポート（[`docs/BENCHMARKS.md`](docs/BENCHMARKS.md)）・SVG チャート・計測 JSON

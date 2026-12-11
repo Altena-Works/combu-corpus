@@ -1,192 +1,279 @@
 {
   "environment": {
-    "os": "Windows 11 (AMD64)",
-    "cpu": "AMD64 Family 26 Model 68 Stepping 0, AuthenticAMD",
+    "os": "windows",
+    "arch": "x86_64",
     "logical_cores": 32,
-    "python": "3.12.13",
-    "combu_corpus_bin_kb": 584.0
+    "repeats": 3,
+    "combu_corpus_bin_kb": 676.5,
+    "timing_method": "Pure-Rust in-process Instant::now() (median of N runs after 1 warmup; zero subprocess/Python import overhead)"
   },
   "shards": {
-    "en_source": "FineWeb-Edu (local fw_train.jsonl, first 10,000 docs)",
-    "en_docs": 10000,
-    "en_mib": 45.71,
-    "ja_source": "Clean-JA Wiki (local clean_ja_v2_wiki_decontam.jsonl, first 100,000 docs)",
-    "ja_docs": 100000,
-    "ja_mib": 19.86,
+    "en_source": "FineWeb-Edu (local, first 50000 docs)",
+    "en_docs": 50000,
+    "en_mib": 234.14,
+    "ja_source": "JA Wikipedia (local, first 300000 docs)",
+    "ja_docs": 300000,
+    "ja_mib": 57.97,
     "bench_source": "AJIMEE-Bench v2 (evaluation_items.json)"
   },
   "track_a_e2e": {
     "en": [
       {
-        "engine": "combu-corpus",
-        "scope": "full (norm+clean+qual+decontam+SHA256+OPH64, 16T)",
-        "median_s": 0.2147,
-        "mib_per_s": 212.92,
-        "docs_per_s": 46576.6,
-        "peak_rss_mib": 74.7,
-        "kept_docs": 9763
+        "engine": "combu-corpus (full)",
+        "scope": "norm+clean+qual+decontam+SHA256+OPH64",
+        "threads": 16,
+        "median_s": 0.3484,
+        "min_s": 0.3412,
+        "max_s": 0.3618,
+        "mib_per_s": 672.13,
+        "docs_per_s": 143532.61,
+        "kept_docs": 47185
       },
       {
-        "engine": "Polars 2.2",
-        "scope": "length/boilerplate filter + exact unique (16T)",
-        "median_s": 0.4818,
-        "mib_per_s": 94.88,
-        "docs_per_s": 20755.5,
-        "peak_rss_mib": 295.6,
-        "kept_docs": 9712
+        "engine": "combu-corpus (filter+exact)",
+        "scope": "norm+clean+qual+SHA256 (apples-to-apples)",
+        "threads": 16,
+        "median_s": 0.2551,
+        "min_s": 0.2483,
+        "max_s": 0.2713,
+        "mib_per_s": 917.9,
+        "docs_per_s": 196014.4,
+        "kept_docs": 49416
       },
       {
-        "engine": "HF datasets 5.2",
-        "scope": "NFKC + length/lang filter + exact dedup (1P)",
-        "median_s": 2.3712,
-        "mib_per_s": 19.28,
-        "docs_per_s": 4217.3,
-        "peak_rss_mib": 226.8,
-        "kept_docs": 9906
+        "engine": "Polars Rust",
+        "scope": "len+regex filter + unique_stable (no near/decontam)",
+        "threads": 16,
+        "median_s": 0.834,
+        "min_s": 0.4334,
+        "max_s": 0.925,
+        "mib_per_s": 280.76,
+        "docs_per_s": 59954.97,
+        "kept_docs": 48854
       },
       {
-        "engine": "HF datatrove 0.10",
-        "scope": "GopherQual + GopherRep + C4 filter only (1W)",
-        "median_s": 25.1945,
-        "mib_per_s": 1.81,
-        "docs_per_s": 396.9,
-        "peak_rss_mib": 125.0,
-        "kept_docs": 9919
+        "engine": "combu-corpus (full, 1T)",
+        "scope": "norm+clean+qual+decontam+SHA256+OPH64",
+        "threads": 1,
+        "median_s": 4.2384,
+        "min_s": 4.2125,
+        "max_s": 4.2384,
+        "mib_per_s": 55.24,
+        "docs_per_s": 11796.82,
+        "kept_docs": 47185
       }
     ],
     "ja": [
       {
-        "engine": "combu-corpus",
-        "scope": "full (norm+clean+qual+decontam+SHA256+OPH64, 16T)",
-        "median_s": 0.21,
-        "mib_per_s": 94.57,
-        "docs_per_s": 476190.5,
-        "peak_rss_mib": 53.3,
-        "kept_docs": 70553
+        "engine": "combu-corpus (full)",
+        "scope": "norm+clean+qual+decontam+SHA256+OPH64",
+        "threads": 16,
+        "median_s": 0.2159,
+        "min_s": 0.2146,
+        "max_s": 0.2574,
+        "mib_per_s": 268.56,
+        "docs_per_s": 1389844.41,
+        "kept_docs": 209411
       },
       {
-        "engine": "Polars 2.2",
-        "scope": "length/boilerplate filter + exact unique (16T)",
-        "median_s": 0.4195,
-        "mib_per_s": 47.34,
-        "docs_per_s": 238379.0,
-        "peak_rss_mib": 186.7,
-        "kept_docs": 71694
+        "engine": "combu-corpus (filter+exact)",
+        "scope": "norm+clean+qual+SHA256 (apples-to-apples)",
+        "threads": 16,
+        "median_s": 0.134,
+        "min_s": 0.1339,
+        "max_s": 0.1341,
+        "mib_per_s": 432.57,
+        "docs_per_s": 2238568.75,
+        "kept_docs": 212291
       },
       {
-        "engine": "HF datasets 5.2",
-        "scope": "NFKC + length/lang filter + exact dedup (1P)",
-        "median_s": 2.1012,
-        "mib_per_s": 9.45,
-        "docs_per_s": 47591.9,
-        "peak_rss_mib": 161.8,
-        "kept_docs": 71687
+        "engine": "Polars Rust",
+        "scope": "len+regex filter + unique_stable (no near/decontam)",
+        "threads": 16,
+        "median_s": 0.2679,
+        "min_s": 0.2329,
+        "max_s": 0.2921,
+        "mib_per_s": 216.39,
+        "docs_per_s": 1119822.08,
+        "kept_docs": 212402
       },
       {
-        "engine": "HF datatrove 0.10",
-        "scope": "GopherQual + GopherRep + C4 filter only (1W)",
-        "median_s": 2.5719,
-        "mib_per_s": 7.72,
-        "docs_per_s": 38881.8,
-        "peak_rss_mib": 100.1,
-        "kept_docs": 2
+        "engine": "combu-corpus (full, 1T)",
+        "scope": "norm+clean+qual+decontam+SHA256+OPH64",
+        "threads": 1,
+        "median_s": 1.8893,
+        "min_s": 1.8738,
+        "max_s": 1.8893,
+        "mib_per_s": 30.68,
+        "docs_per_s": 158789.16,
+        "kept_docs": 209411
       }
     ]
   },
   "track_b_near_dedup": [
     {
-      "engine": "combu-corpus",
-      "method": "64-bin Densified OPH MinHash 8-band LSH (16T)",
-      "median_s": 0.0766,
-      "mib_per_s": 152.28,
-      "docs_per_s": 78329.0,
-      "peak_rss_mib": 34.5,
-      "exact_caught": 501,
-      "near_caught": 505,
-      "total_dups_caught": 1006,
-      "injected_dups": 1000
+      "engine": "combu-corpus OPH-128 (16T)",
+      "method": "128-bin Densified OPH MinHash 8-band LSH",
+      "threads": 16,
+      "median_s": 0.0087,
+      "min_s": 0.0086,
+      "max_s": 0.0087,
+      "mib_per_s": 1330.14,
+      "docs_per_s": 692632.7,
+      "injected_dups": 1000,
+      "id_tracked_tp": 998,
+      "recall_pct": 99.8
     },
     {
-      "engine": "datasketch 2.0",
-      "method": "MinHashLSH (128 perm, th=0.8, 1T)",
-      "median_s": 21.0721,
-      "mib_per_s": 0.55,
-      "docs_per_s": 284.7,
-      "peak_rss_mib": 101.9,
-      "total_dups_caught": 910,
-      "injected_dups": 1000
+      "engine": "MinHash-128 Rust (16T)",
+      "method": "Classic 128-perm MinHash 16x8 LSH",
+      "threads": 16,
+      "median_s": 0.1182,
+      "min_s": 0.117,
+      "max_s": 0.1266,
+      "mib_per_s": 97.46,
+      "docs_per_s": 50750.13,
+      "injected_dups": 1000,
+      "id_tracked_tp": 996,
+      "recall_pct": 99.6
+    },
+    {
+      "engine": "combu-corpus OPH-128 (1T)",
+      "method": "128-bin Densified OPH MinHash 8-band LSH",
+      "threads": 1,
+      "median_s": 0.0595,
+      "min_s": 0.059,
+      "max_s": 0.0651,
+      "mib_per_s": 193.57,
+      "docs_per_s": 100797.65,
+      "injected_dups": 1000,
+      "id_tracked_tp": 998,
+      "recall_pct": 99.8
+    },
+    {
+      "engine": "MinHash-128 Rust (1T)",
+      "method": "Classic 128-perm MinHash 16x8 LSH",
+      "threads": 1,
+      "median_s": 0.9879,
+      "min_s": 0.9867,
+      "max_s": 0.9941,
+      "mib_per_s": 11.66,
+      "docs_per_s": 6073.24,
+      "injected_dups": 1000,
+      "id_tracked_tp": 996,
+      "recall_pct": 99.6
     }
   ],
   "track_c_decontam": [
     {
       "bench_items": 100,
-      "engine": "combu-corpus O(L) hash",
-      "median_s": 0.1101,
-      "mib_per_s": 415.21
+      "engine": "combu-corpus DecontamIndex",
+      "threads": 16,
+      "median_s": 0.0085,
+      "mib_per_s": 5300.6,
+      "hits": 421
     },
     {
       "bench_items": 100,
-      "engine": "Python O(L) n-gram set",
-      "median_s": 3.8234,
-      "mib_per_s": 11.96
+      "engine": "aho-corasick Rust",
+      "threads": 16,
+      "median_s": 0.0035,
+      "mib_per_s": 12999.41,
+      "hits": 421
     },
     {
       "bench_items": 100,
-      "engine": "Python naive scan",
-      "median_s": 0.969,
-      "mib_per_s": 47.18
+      "engine": "combu-corpus DecontamIndex",
+      "threads": 1,
+      "median_s": 0.0959,
+      "mib_per_s": 471.07,
+      "hits": 421
+    },
+    {
+      "bench_items": 100,
+      "engine": "aho-corasick Rust",
+      "threads": 1,
+      "median_s": 0.0502,
+      "mib_per_s": 900.85,
+      "hits": 421
     },
     {
       "bench_items": 1000,
-      "engine": "combu-corpus O(L) hash",
-      "median_s": 0.0919,
-      "mib_per_s": 497.44
+      "engine": "combu-corpus DecontamIndex",
+      "threads": 16,
+      "median_s": 0.0085,
+      "mib_per_s": 5293.7,
+      "hits": 421
     },
     {
       "bench_items": 1000,
-      "engine": "Python O(L) n-gram set",
-      "median_s": 3.5398,
-      "mib_per_s": 12.91
+      "engine": "aho-corasick Rust",
+      "threads": 16,
+      "median_s": 0.0166,
+      "mib_per_s": 2717.45,
+      "hits": 421
     },
     {
       "bench_items": 1000,
-      "engine": "Python naive scan",
-      "median_s": 4.9828,
-      "mib_per_s": 9.17
+      "engine": "combu-corpus DecontamIndex",
+      "threads": 1,
+      "median_s": 0.0964,
+      "mib_per_s": 468.66,
+      "hits": 421
+    },
+    {
+      "bench_items": 1000,
+      "engine": "aho-corasick Rust",
+      "threads": 1,
+      "median_s": 0.2113,
+      "mib_per_s": 213.87,
+      "hits": 421
     },
     {
       "bench_items": 10000,
-      "engine": "combu-corpus O(L) hash",
-      "median_s": 0.1185,
-      "mib_per_s": 385.78
+      "engine": "combu-corpus DecontamIndex",
+      "threads": 16,
+      "median_s": 0.0084,
+      "mib_per_s": 5390.14,
+      "hits": 421
     },
     {
       "bench_items": 10000,
-      "engine": "Python O(L) n-gram set",
-      "median_s": 4.1834,
-      "mib_per_s": 10.93
+      "engine": "aho-corasick Rust",
+      "threads": 16,
+      "median_s": 0.016,
+      "mib_per_s": 2825.55,
+      "hits": 421
+    },
+    {
+      "bench_items": 10000,
+      "engine": "combu-corpus DecontamIndex",
+      "threads": 1,
+      "median_s": 0.0984,
+      "mib_per_s": 459.19,
+      "hits": 421
+    },
+    {
+      "bench_items": 10000,
+      "engine": "aho-corasick Rust",
+      "threads": 1,
+      "median_s": 0.2073,
+      "mib_per_s": 217.99,
+      "hits": 421
     }
   ],
-  "track_d_cold_start": [
+  "track_d_footprint": [
     {
-      "engine": "combu-corpus",
-      "cold_ms": 4.96,
-      "note": "584 KiB bin"
+      "artifact": "combu-corpus",
+      "size_kb": 676.5,
+      "external_crates": 0,
+      "note": "std-only static Rust binary (zero crates.io deps)"
     },
     {
-      "engine": "Polars 2.2",
-      "cold_ms": 380.8,
-      "note": "import polars"
-    },
-    {
-      "engine": "HF datatrove 0.10",
-      "cold_ms": 640.49,
-      "note": "import filters"
-    },
-    {
-      "engine": "HF datasets 5.2",
-      "cold_ms": 1145.34,
-      "note": "import datasets"
+      "artifact": "combu-corpus-bench (Polars+Rayon+AC)",
+      "size_kb": 31519.0,
+      "external_crates": 400,
+      "note": "Rust binary linking polars + rayon + aho-corasick + serde"
     }
   ]
 }

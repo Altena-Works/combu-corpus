@@ -13,8 +13,8 @@ use std::collections::{HashMap, HashSet};
 use crate::normalize::canonical_for_match;
 use crate::sha256::{hash64, mix64, sha256, FastBuildHasher};
 
-const OPH_BINS: usize = 64;
-const OPH_BANDS: usize = 8; // 8 bands x 4 bins = 32 LSH bins, verified against all 64 bins
+const OPH_BINS: usize = 128;
+const OPH_BANDS: usize = 8; // 8 bands x 4 bins LSH, verified against all 128 bins (low-variance unbiased Jaccard)
 
 /// Compact 64-bin Densified One-Permutation MinHash signature + 8 LSH band keys.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -99,11 +99,11 @@ pub struct Deduplicator {
 impl Deduplicator {
     pub fn new(enable_exact: bool, enable_near: bool, max_hamming: u32) -> Self {
         let min_bin_matches = match max_hamming {
-            0 => 64,
-            1 => 58,
-            2 => 55,
-            3 => 51,
-            _ => 47,
+            0 => 128,
+            1 => 115,
+            2 => 104,
+            3 => 93,
+            _ => 84,
         };
         Self {
             enable_exact,
@@ -161,7 +161,7 @@ impl Deduplicator {
             if let Some(&head) = self.band_heads[b].get(&key) {
                 let mut cur = head;
                 let mut steps = 0usize;
-                while cur != u32::MAX && steps < 32 {
+                while cur != u32::MAX && steps < 256 {
                     let prev = &self.sigs[cur as usize];
                     let eq: u32 = prev
                         .iter()
@@ -214,64 +214,70 @@ pub fn compute_fingerprint_canonical(canon: &str, compute_near: bool) -> ([u8; 1
 }
 
 /// 64-bin Densified One-Permutation MinHash (OPH) with 8 LSH bands (`r = 4`).
-/// Uses 4-grams for ASCII/English and 2-grams for CJK/non-ASCII to match morpheme granularity.
+/// Streams over 100% of the document with zero intermediate buffers (shift-register 4-grams
+/// for ASCII/English and 2-grams for CJK/non-ASCII to match morpheme granularity).
 pub fn oph64_signature(canonical_text: &str) -> NearSig {
     let mut mins = [u64::MAX; OPH_BINS];
     let mut any = false;
 
     if canonical_text.is_ascii() {
-        let mut buf = [0u8; 1500];
-        let mut len = 0usize;
+        let mut win: u32 = 0;
+        let mut seen_chars = 0usize;
         for &b in canonical_text.as_bytes() {
             if b.is_ascii_alphanumeric() {
-                buf[len] = b;
-                len += 1;
-                if len == 1500 {
-                    break;
+                win = (win >> 8) | (u32::from(b) << 24);
+                seen_chars += 1;
+                if seen_chars >= 4 {
+                    let h = mix64(u64::from(win) ^ 0x9E37_79B9_7F4A_7C15);
+                    let bin = (h >> 57) as usize;
+                    if h < mins[bin] {
+                        mins[bin] = h;
+                        any = true;
+                    }
                 }
             }
         }
-        if len < 4 {
+        if !any {
             return NearSig::EMPTY;
-        }
-        for i in 0..=(len - 4) {
-            let packed = u32::from_le_bytes([buf[i], buf[i + 1], buf[i + 2], buf[i + 3]]);
-            let h = mix64(u64::from(packed) ^ 0x9E37_79B9_7F4A_7C15);
-            let bin = (h >> 58) as usize;
-            if h < mins[bin] {
-                mins[bin] = h;
-                any = true;
-            }
         }
     } else {
-        let mut buf = [0u32; 1500];
-        let mut len = 0usize;
-        for c in canonical_text.chars() {
-            if c.is_alphanumeric() {
-                buf[len] = c as u32;
-                len += 1;
-                if len == 1500 {
-                    break;
+        let mut prev: u32 = 0;
+        let mut has_prev = false;
+        let bytes = canonical_text.as_bytes();
+        let len = bytes.len();
+        let mut i = 0usize;
+        // CJK/multilingual 2-grams over the entire document; fast byte check for ASCII bytes < 0x80.
+        while i < len {
+            let b = bytes[i];
+            let cur = if b < 0x80 {
+                i += 1;
+                if !b.is_ascii_alphanumeric() {
+                    continue;
+                }
+                u32::from(b)
+            } else {
+                let c = canonical_text[i..].chars().next().unwrap();
+                i += c.len_utf8();
+                if !c.is_alphanumeric() {
+                    continue;
+                }
+                c as u32
+            };
+            if has_prev {
+                let packed = u64::from(prev) | (u64::from(cur) << 32);
+                let h = mix64(packed ^ 0x9E37_79B9_7F4A_7C15);
+                let bin = (h >> 57) as usize;
+                if h < mins[bin] {
+                    mins[bin] = h;
+                    any = true;
                 }
             }
+            prev = cur;
+            has_prev = true;
         }
-        if len < 2 {
+        if !any {
             return NearSig::EMPTY;
         }
-        // CJK/multilingual 2-grams keep single-character edits tightly localized on short sentences.
-        for i in 0..=(len - 2) {
-            let packed = u64::from(buf[i]) | (u64::from(buf[i + 1]) << 32);
-            let h = mix64(packed ^ 0x9E37_79B9_7F4A_7C15);
-            let bin = (h >> 58) as usize;
-            if h < mins[bin] {
-                mins[bin] = h;
-                any = true;
-            }
-        }
-    }
-
-    if !any {
-        return NearSig::EMPTY;
     }
 
     // Optimal densification (Shrivastava ICML 2017): deterministically fill empty bins via
@@ -281,8 +287,8 @@ pub fn oph64_signature(canonical_text: &str) -> NearSig {
         if *slot == u64::MAX {
             let mut filled = 0u64;
             let mut found = false;
-            for attempt in 1u64..=128 {
-                let probe = (mix64(((k as u64) << 16) | attempt) & 63) as usize;
+            for attempt in 1u64..=256 {
+                let probe = (mix64(((k as u64) << 16) | attempt) & 127) as usize;
                 let v = mins[probe];
                 if v != u64::MAX {
                     filled = mix64(v ^ ((k as u64) << 32) ^ attempt);
@@ -292,7 +298,7 @@ pub fn oph64_signature(canonical_text: &str) -> NearSig {
             }
             if !found {
                 for off in 1..OPH_BINS {
-                    let v = mins[(k + off) & 63];
+                    let v = mins[(k + off) & 127];
                     if v != u64::MAX {
                         filled = mix64(v ^ ((k as u64) << 32) ^ (off as u64));
                         break;
